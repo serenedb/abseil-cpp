@@ -1947,6 +1947,19 @@ TEST(Demangle, DelegatesToDemangleRustSymbolEncoding) {
   EXPECT_STREQ("my_crate::my_func", tmp);
 }
 
+TEST(Demangle, WithParameters) {
+  char tmp[100];
+  ASSERT_TRUE(DemangleWithParameters("_Z3fooIiEiT_", tmp, sizeof(tmp)));
+  EXPECT_STREQ(tmp, "int foo<int>(int)");
+  ASSERT_TRUE(DemangleWithParameters("_Z3fooIiEiT_", tmp, 8));
+  EXPECT_STREQ(tmp, "int foo");
+  // A name only Demangle() knows.
+  ASSERT_TRUE(DemangleWithParameters("_RNvC8my_crate7my_func", tmp,
+                                     sizeof(tmp)));
+  EXPECT_STREQ(tmp, "my_crate::my_func");
+  EXPECT_FALSE(DemangleWithParameters("foo", tmp, sizeof(tmp)));
+}
+
 TEST(Demangle, DemanglingNulTerminatesOnParsingFailure) {
   std::array buf = {'\xAA', '\xAA', '\xAA', '\xAA'};
   EXPECT_FALSE(Demangle("_ZN1xBE", std::data(buf), std::size(buf)));

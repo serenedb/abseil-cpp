@@ -76,7 +76,8 @@ bool Symbolize(const void* pc, char* out, int out_size) {
   free(frame_strings);
 
   char tmp_buf[1024];
-  if (debugging_internal::Demangle(symbol.c_str(), tmp_buf, sizeof(tmp_buf))) {
+  if (debugging_internal::DemangleWithParameters(symbol.c_str(), tmp_buf,
+                                                 sizeof(tmp_buf))) {
     strncpy(out, tmp_buf,
             std::min(static_cast<size_t>(out_size), std::size(tmp_buf)));
   } else {

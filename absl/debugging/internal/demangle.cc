@@ -2960,6 +2960,23 @@ bool Demangle(const char* mangled, char* out, size_t out_size) {
          state.parse_state.out_cur_idx > 0;
 }
 
+bool DemangleWithParameters(const char* mangled, char* out, size_t out_size) {
+#ifdef ABSL_INTERNAL_HAS_CXA_DEMANGLE
+  int status = 0;
+  char* const demangled =
+      abi::__cxa_demangle(mangled, nullptr, nullptr, &status);
+  if (demangled != nullptr && out_size != 0) {
+    const size_t length = std::min(std::strlen(demangled), out_size - 1);
+    std::memcpy(out, demangled, length);
+    out[length] = '\0';
+    std::free(demangled);
+    return true;
+  }
+  std::free(demangled);
+#endif
+  return Demangle(mangled, out, out_size);
+}
+
 std::string DemangleString(const char* mangled) {
   std::string out;
   int status = 0;

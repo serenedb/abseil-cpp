@@ -65,6 +65,13 @@ namespace debugging_internal {
 // C++ ABI in the future.
 bool Demangle(const char* mangled, char* out, size_t out_size);
 
+// Like Demangle(), but with the template arguments and the types of the
+// parameters where `abi::__cxa_demangle()` knows the name. A name longer than
+// `out` is cut.
+//
+// This function is not async-signal-safe.
+bool DemangleWithParameters(const char* mangled, char* out, size_t out_size);
+
 // A wrapper around `abi::__cxa_demangle()`.  On success, returns the demangled
 // name.  On failure, returns the input mangled name.
 //

@@ -208,12 +208,7 @@ TEST(Symbolize, Truncation) {
 
 TEST(Symbolize, SymbolizeWithDemangling) {
   Foo::func(100);
-#ifdef __EMSCRIPTEN__
-  // Emscripten's online symbolizer is more precise with arguments.
   EXPECT_STREQ("Foo::func(int)", TrySymbolize((void*)(&Foo::func)));
-#else
-  EXPECT_STREQ("Foo::func()", TrySymbolize((void*)(&Foo::func)));
-#endif
 }
 
 TEST(Symbolize, SymbolizeSplitTextSections) {
@@ -284,7 +279,7 @@ TEST(Symbolize, SymbolizeWithDemanglingStackConsumption) {
   const char *symbol =
       SymbolizeStackConsumption((void *)(&Foo::func), &stack_consumed);
 
-  EXPECT_STREQ("Foo::func()", symbol);
+  EXPECT_STREQ("Foo::func(int)", symbol);
   EXPECT_GT(stack_consumed, 0);
   EXPECT_LT(stack_consumed, GetStackConsumptionUpperLimit());
 }

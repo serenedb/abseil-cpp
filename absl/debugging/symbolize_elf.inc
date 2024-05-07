@@ -1342,14 +1342,14 @@ bool Symbolizer::RegisterObjFile(const char *filename,
   return true;
 }
 
-// This function wraps the Demangle function to provide an interface
+// This function wraps DemangleWithParameters() to provide an interface
 // where the input symbol is demangled in-place.
 // To keep stack consumption low, we would like this function to not
 // get inlined.
 ABSL_ATTRIBUTE_NOINLINE static void DemangleInplace(char* out, size_t out_size,
                                                     char* tmp_buf,
                                                     size_t tmp_buf_size) {
-  if (Demangle(out, tmp_buf, tmp_buf_size)) {
+  if (DemangleWithParameters(out, tmp_buf, tmp_buf_size)) {
     // Demangling succeeded. Copy to out if the space allows.
     size_t len = strlen(tmp_buf);
     if (len + 1 <= out_size) {  // +1 for '\0'.
