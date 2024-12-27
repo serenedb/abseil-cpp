@@ -306,8 +306,9 @@ void CommonFields::AssertNotDebugCapacityImpl() const {
 void CommonFields::annotate_for_bug_detection_on_move(
     CommonFields& that, const PolicyFunctions& policy) {
   ABSL_SWISSTABLE_ASSERT(SwisstableGenerationsEnabled());
-  that.set_capacity(this == &that ? HashtableCapacity::CreateSelfMovedFrom()
-                                  : HashtableCapacity::CreateMovedFrom());
+  that.set_capacity(
+      this == &that ? HashtableCapacity::CreateSelfMovedFrom()
+                    : HashtableCapacity{policy.alloc_policy->soo_capacity()});
   if (!maybe_invalid_capacity().IsValid() ||
       capacity() == policy.alloc_policy->soo_capacity()) {
     return;
