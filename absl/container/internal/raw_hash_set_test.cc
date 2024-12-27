@@ -5957,52 +5957,30 @@ TEST(Table, DestroyedCallsFailDuringDestruction) {
                                   HasSubstr("Reentrant container access")));
 }
 
-TEST(Table, MovedFromCallsFail) {
-  if (!SwisstableGenerationsEnabled()) {
-    GTEST_SKIP() << "Moved-from checks only enabled in sanitizer mode.";
-    return;
-  }
+TEST(Table, MovedFromIsEmpty) {
+  for (int64_t size : {1, 100}) {
+    SCOPED_TRACE(size);
+    IntTable moved_from;
+    for (int64_t i = 0; i < size; ++i) moved_from.insert(i);
+    IntTable constructed(std::move(moved_from));
+    // NOLINTNEXTLINE(bugprone-use-after-move)
+    EXPECT_TRUE(moved_from.empty());
+    EXPECT_FALSE(moved_from.contains(0));
+    moved_from.insert(size);
+    EXPECT_THAT(moved_from, UnorderedElementsAre(size));
 
-  {
-    [[maybe_unused]] IntTable t1, t2, t3;
-    t1.insert(1);
-    t2 = std::move(t1);
+    IntTable assigned;
+    assigned = std::move(moved_from);
     // NOLINTNEXTLINE(bugprone-use-after-move)
-    EXPECT_DEATH_IF_SUPPORTED(t1.contains(1), "moved-from");
+    EXPECT_EQ(moved_from.size(), 0);
+    EXPECT_TRUE(moved_from.begin() == moved_from.end());
+    moved_from.reserve(size);
     // NOLINTNEXTLINE(bugprone-use-after-move)
-    EXPECT_DEATH_IF_SUPPORTED(t1.swap(t3), "moved-from");
-    // NOLINTNEXTLINE(bugprone-use-after-move)
-    EXPECT_DEATH_IF_SUPPORTED(t1.merge(t3), "moved-from");
-    // NOLINTNEXTLINE(bugprone-use-after-move)
-    EXPECT_DEATH_IF_SUPPORTED(IntTable{t1}, "moved-from");
-    // NOLINTNEXTLINE(bugprone-use-after-move)
-    EXPECT_DEATH_IF_SUPPORTED(t1.begin(), "moved-from");
-    // NOLINTNEXTLINE(bugprone-use-after-move)
-    EXPECT_DEATH_IF_SUPPORTED(t1.end(), "moved-from");
-    // NOLINTNEXTLINE(bugprone-use-after-move)
-    EXPECT_DEATH_IF_SUPPORTED(t1.size(), "moved-from");
-    // NOLINTNEXTLINE(bugprone-use-after-move)
-    EXPECT_DEATH_IF_SUPPORTED(t1.reserve(10), "moved-from");
-    // NOLINTNEXTLINE(bugprone-use-after-move)
-    EXPECT_DEATH_IF_SUPPORTED(t1.rehash(10), "moved-from");
-  }
-  {
-    [[maybe_unused]] IntTable t1;
-    t1.insert(1);
-    [[maybe_unused]] IntTable t2(std::move(t1));
-    // NOLINTNEXTLINE(bugprone-use-after-move)
-    EXPECT_DEATH_IF_SUPPORTED(t1.contains(1), "moved-from");
-    t1.clear();  // Clearing a moved-from table is allowed.
-  }
-  {
-    // Test that using a table (t3) that was moved-to from a moved-from table
-    // (t1) fails.
-    [[maybe_unused]] IntTable t1, t2, t3;
-    t1.insert(1);
-    t2 = std::move(t1);
-    // NOLINTNEXTLINE(bugprone-use-after-move)
-    t3 = std::move(t1);
-    EXPECT_DEATH_IF_SUPPORTED(t3.contains(1), "moved-from");
+    assigned = std::move(moved_from);
+    EXPECT_TRUE(assigned.empty());
+    moved_from.swap(constructed);
+    EXPECT_EQ(moved_from.size(), size);
+    EXPECT_TRUE(constructed.empty());
   }
 }
 
