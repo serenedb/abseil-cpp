@@ -1366,7 +1366,7 @@ TEST(Mutex, DeadlockIdBug) ABSL_NO_THREAD_SAFETY_ANALYSIS {
 // The tests below check what the deadlock detector reports, so they need it to
 // be compiled in. Under TSAN, the lock cycles they create would also trigger
 // TSAN's own reports.
-#if !defined(NDEBUG) && !defined(ABSL_HAVE_THREAD_SANITIZER)
+#if defined(ABSL_MUTEX_DEBUG_CHECKS) && !defined(ABSL_HAVE_THREAD_SANITIZER)
 TEST(Mutex, DeadlockDetectorReportsCycle) ABSL_NO_THREAD_SAFETY_ANALYSIS {
   EXPECT_DEATH_IF_SUPPORTED(
       {
@@ -1643,7 +1643,7 @@ TEST(Mutex, AssertNotHeld) ABSL_NO_THREAD_SAFETY_ANALYSIS {
       },
       "thread should not hold mutex");
 }
-#endif  // !defined(NDEBUG) && !defined(ABSL_HAVE_THREAD_SANITIZER)
+#endif  // defined(ABSL_MUTEX_DEBUG_CHECKS) && !defined(ABSL_HAVE_THREAD_SANITIZER)
 
 // --------------------------------------------------------
 // Test for timeouts/deadlines on condition waits that are specified using

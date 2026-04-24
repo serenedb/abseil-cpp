@@ -749,10 +749,10 @@ static const MuHowS kExclusiveS = {
 static const Mutex::MuHow kShared = &kSharedS;        // shared lock
 static const Mutex::MuHow kExclusive = &kExclusiveS;  // exclusive lock
 
-#ifdef NDEBUG
-static constexpr bool kDebugMode = false;
-#else
+#ifdef ABSL_MUTEX_DEBUG_CHECKS
 static constexpr bool kDebugMode = true;
+#else
+static constexpr bool kDebugMode = false;
 #endif
 
 #ifdef ABSL_INTERNAL_HAVE_TSAN_INTERFACE
