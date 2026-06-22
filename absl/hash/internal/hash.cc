@@ -112,6 +112,13 @@ inline Vector128 Load128(const uint8_t* ptr) {
   return _mm_loadu_si128(reinterpret_cast<const Vector128*>(ptr));
 }
 
+inline Vector128 ToLowerAscii128(Vector128 v) {
+  const Vector128 biased = _mm_add_epi8(v, _mm_set1_epi8(int8_t(0x80 - 'A')));
+  const Vector128 is_upper =
+      _mm_cmpgt_epi8(_mm_set1_epi8(int8_t('Z' + 0x80 - 'A' + 1)), biased);
+  return _mm_or_si128(v, _mm_and_si128(is_upper, _mm_set1_epi8(0x20)));
+}
+
 inline Vector128 Set128(uint64_t a, uint64_t b) {
   return _mm_set_epi64x(static_cast<int64_t>(a), static_cast<int64_t>(b));
 }
@@ -180,6 +187,12 @@ using Vector128 = uint8x16_t;
 
 inline Vector128 Load128(const uint8_t* ptr) { return vld1q_u8(ptr); }
 
+inline Vector128 ToLowerAscii128(Vector128 v) {
+  const uint8x16_t is_upper =
+      vandq_u8(vcgeq_u8(v, vdupq_n_u8('A')), vcleq_u8(v, vdupq_n_u8('Z')));
+  return vorrq_u8(v, vandq_u8(is_upper, vdupq_n_u8(0x20)));
+}
+
 inline Vector128 Set128(uint64_t a, uint64_t b) {
   return vreinterpretq_u8_u64(vsetq_lane_u64(a, vdupq_n_u64(b), 1));
 }
@@ -246,22 +259,33 @@ uint64_t Mix4x16Vectors(Vector128 a, Vector128 b, Vector128 c, Vector128 d) {
 // due to trivial byte rotation.
 // We combine state and data with _mm_add_epi64/_mm_sub_epi64 before applying
 // AES encryption to make the hash function dependent on the order of blocks.
+template <bool CaseInsensitive = false>
 ABSL_ATTRIBUTE_ALWAYS_INLINE void MixAB(const uint8_t* p, Vector128& state0,
                                         Vector128& state1) {
   Vector128 a = Load128(p);
   Vector128 b = Load128(p + 16);
+  if constexpr (CaseInsensitive) {
+    a = ToLowerAscii128(a);
+    b = ToLowerAscii128(b);
+  }
   state0 = MixA(a, state0);
   state1 = MixB(b, state1);
 }
 
+template <bool CaseInsensitive = false>
 ABSL_ATTRIBUTE_ALWAYS_INLINE void MixCD(const uint8_t* p, Vector128& state2,
                                         Vector128& state3) {
   Vector128 c = Load128(p);
   Vector128 d = Load128(p + 16);
+  if constexpr (CaseInsensitive) {
+    c = ToLowerAscii128(c);
+    d = ToLowerAscii128(d);
+  }
   state2 = MixC(c, state2);
   state3 = MixD(d, state3);
 }
 
+template <bool CaseInsensitive = false>
 ABSL_ATTRIBUTE_ALWAYS_INLINE inline uint64_t Hash64BitLen33To64(
     uint64_t seed, const unsigned char* ptr, size_t len) {
   assert(len > 32);
@@ -270,14 +294,15 @@ ABSL_ATTRIBUTE_ALWAYS_INLINE inline uint64_t Hash64BitLen33To64(
   Vector128 state1 = state0;
   Vector128 state2 = state0;
   Vector128 state3 = state0;
-  MixAB(ptr, state0, state1);
-  MixCD(ptr + len - 32, state2, state3);
+  MixAB<CaseInsensitive>(ptr, state0, state1);
+  MixCD<CaseInsensitive>(ptr + len - 32, state2, state3);
 
   // Perform another round of encryption to mix bits between two halves of the
   // input.
   return Mix4x16Vectors(state0, state1, state2, state3);
 }
 
+template <bool CaseInsensitive>
 struct AesState64Bytes {
   Vector128 s0;
   Vector128 s1;
@@ -285,12 +310,12 @@ struct AesState64Bytes {
   Vector128 s3;
 
   ABSL_ATTRIBUTE_ALWAYS_INLINE void Mix64Bytes(const uint8_t* p) {
-    MixAB(p, s0, s1);
-    MixCD(p + 32, s2, s3);
+    MixAB<CaseInsensitive>(p, s0, s1);
+    MixCD<CaseInsensitive>(p + 32, s2, s3);
   }
 };
 
-template <bool kPrefetch>
+template <bool kPrefetch, bool CaseInsensitive = false>
 ABSL_ATTRIBUTE_ALWAYS_INLINE inline uint64_t Hash64BitLenGt64(
     uint64_t seed, const unsigned char* ptr, size_t len) {
   assert(len > 64);
@@ -300,39 +325,52 @@ ABSL_ATTRIBUTE_ALWAYS_INLINE inline uint64_t Hash64BitLenGt64(
   // bytes at a time. We're going to build up four separate hash states
   // which we will then hash together. This avoids short dependency chains.
   const Vector128 init = Set128(seed, len);
-  AesState64Bytes state{init, init, init, init};
+  AesState64Bytes<CaseInsensitive> state{init, init, init, init};
 
   std::tie(ptr, len) = Hash64ByteBlocks<kPrefetch>(ptr, len, state);
 
   // We now have a data `ptr` with at most 64 bytes.
   if (len > 32) {
-    MixAB(ptr, state.s0, state.s1);
+    MixAB<CaseInsensitive>(ptr, state.s0, state.s1);
   }
-  MixCD(last_32_ptr, state.s2, state.s3);
+  MixCD<CaseInsensitive>(last_32_ptr, state.s2, state.s3);
 
   return Mix4x16Vectors(state.s0, state.s1, state.s2, state.s3);
 }
 #else  // !(ABSL_AES_INTERNAL_HAVE_X86_SIMD || ABSL_AES_INTERNAL_HAVE_ARM_SIMD)
+template <bool CaseInsensitive>
+ABSL_ATTRIBUTE_ALWAYS_INLINE inline uint64_t Load64Impl(const uint8_t* ptr) {
+  uint64_t v = absl::base_internal::UnalignedLoad64(ptr);
+  if constexpr (CaseInsensitive) {
+    v = ToLowerAscii64(v);
+  }
+  return v;
+}
+
+template <bool CaseInsensitive = false>
 uint64_t Mix32Bytes(const uint8_t* ptr, uint64_t current_state) {
-  uint64_t a = absl::base_internal::UnalignedLoad64(ptr);
-  uint64_t b = absl::base_internal::UnalignedLoad64(ptr + 8);
-  uint64_t c = absl::base_internal::UnalignedLoad64(ptr + 16);
-  uint64_t d = absl::base_internal::UnalignedLoad64(ptr + 24);
+  uint64_t a = Load64Impl<CaseInsensitive>(ptr);
+  uint64_t b = Load64Impl<CaseInsensitive>(ptr + 8);
+  uint64_t c = Load64Impl<CaseInsensitive>(ptr + 16);
+  uint64_t d = Load64Impl<CaseInsensitive>(ptr + 24);
 
   uint64_t cs0 = Mix(a ^ kStaticRandomData[1], b ^ current_state);
   uint64_t cs1 = Mix(c ^ kStaticRandomData[2], d ^ current_state);
   return cs0 ^ cs1;
 }
 
+template <bool CaseInsensitive = false>
 ABSL_ATTRIBUTE_ALWAYS_INLINE inline uint64_t Hash64BitLen33To64(
     uint64_t seed, const unsigned char* ptr, size_t len) {
   assert(len > 32);
   assert(len <= 64);
   uint64_t current_state = seed ^ kStaticRandomData[0] ^ len;
   const uint8_t* last_32_ptr = ptr + len - 32;
-  return Mix32Bytes(last_32_ptr, Mix32Bytes(ptr, current_state));
+  return Mix32Bytes<CaseInsensitive>(
+      last_32_ptr, Mix32Bytes<CaseInsensitive>(ptr, current_state));
 }
 
+template <bool CaseInsensitive>
 struct ScalarState64Bytes {
   uint64_t s0;
   uint64_t s1;
@@ -340,14 +378,14 @@ struct ScalarState64Bytes {
   uint64_t s3;
 
   ABSL_ATTRIBUTE_ALWAYS_INLINE void Mix64Bytes(const uint8_t* p) {
-    uint64_t a = absl::base_internal::UnalignedLoad64(p);
-    uint64_t b = absl::base_internal::UnalignedLoad64(p + 8);
-    uint64_t c = absl::base_internal::UnalignedLoad64(p + 16);
-    uint64_t d = absl::base_internal::UnalignedLoad64(p + 24);
-    uint64_t e = absl::base_internal::UnalignedLoad64(p + 32);
-    uint64_t f = absl::base_internal::UnalignedLoad64(p + 40);
-    uint64_t g = absl::base_internal::UnalignedLoad64(p + 48);
-    uint64_t h = absl::base_internal::UnalignedLoad64(p + 56);
+    uint64_t a = Load64Impl<CaseInsensitive>(p);
+    uint64_t b = Load64Impl<CaseInsensitive>(p + 8);
+    uint64_t c = Load64Impl<CaseInsensitive>(p + 16);
+    uint64_t d = Load64Impl<CaseInsensitive>(p + 24);
+    uint64_t e = Load64Impl<CaseInsensitive>(p + 32);
+    uint64_t f = Load64Impl<CaseInsensitive>(p + 40);
+    uint64_t g = Load64Impl<CaseInsensitive>(p + 48);
+    uint64_t h = Load64Impl<CaseInsensitive>(p + 56);
 
     s0 = Mix(a ^ kStaticRandomData[1], b ^ s0);
     s1 = Mix(c ^ kStaticRandomData[2], d ^ s1);
@@ -357,7 +395,7 @@ struct ScalarState64Bytes {
   }
 };
 
-template <bool kPrefetch>
+template <bool kPrefetch, bool CaseInsensitive = false>
 ABSL_ATTRIBUTE_ALWAYS_INLINE inline uint64_t Hash64BitLenGt64(
     uint64_t seed, const unsigned char* ptr, size_t len) {
   assert(len > 64);
@@ -366,7 +404,7 @@ ABSL_ATTRIBUTE_ALWAYS_INLINE inline uint64_t Hash64BitLenGt64(
   // bytes at a time. We're going to build up four separate hash states
   // which we will then hash together. This avoids short dependency chains.
   const uint64_t init = seed ^ kStaticRandomData[0] ^ len;
-  ScalarState64Bytes state{init, init, init, init};
+  ScalarState64Bytes<CaseInsensitive> state{init, init, init, init};
 
   std::tie(ptr, len) = Hash64ByteBlocks<kPrefetch>(ptr, len, state);
 
@@ -374,37 +412,55 @@ ABSL_ATTRIBUTE_ALWAYS_INLINE inline uint64_t Hash64BitLenGt64(
   // We now have a data `ptr` with at most 64 bytes and the current state
   // of the hashing state machine stored in current_state.
   if (len > 32) {
-    current_state = Mix32Bytes(ptr, current_state);
+    current_state = Mix32Bytes<CaseInsensitive>(ptr, current_state);
   }
 
   // We now have a data `ptr` with at most 32 bytes and the current state
   // of the hashing state machine stored in current_state. But we can
   // safely read from `ptr + len - 32`.
-  return Mix32Bytes(last_32_ptr, current_state);
+  return Mix32Bytes<CaseInsensitive>(last_32_ptr, current_state);
 }
 #endif  // ABSL_AES_INTERNAL_HAVE_X86_SIMD || ABSL_AES_INTERNAL_HAVE_ARM_SIMD
 
 #else  // !ABSL_HAVE_INTRINSIC_INT128
 
-ABSL_ATTRIBUTE_ALWAYS_INLINE inline uint64_t Hash64BitLen33To64(
+// CityHash reads the bytes itself, so the case-insensitive hash folds a copy;
+// callers pass at most PiecewiseChunkSize() bytes.
+template <bool CaseInsensitive>
+ABSL_ATTRIBUTE_ALWAYS_INLINE inline uint64_t CityHash64Folded(
     uint64_t seed, const unsigned char* ptr, size_t len) {
-  return hash_internal::CityHash64WithSeed(reinterpret_cast<const char*>(ptr),
-                                           len, seed);
+  if constexpr (CaseInsensitive) {
+    assert(len <= PiecewiseChunkSize());
+    char folded[PiecewiseChunkSize()];
+    for (size_t i = 0; i < len; ++i) {
+      folded[i] = static_cast<char>(ToLowerAscii8(ptr[i]));
+    }
+    return hash_internal::CityHash64WithSeed(folded, len, seed);
+  } else {
+    return hash_internal::CityHash64WithSeed(
+        reinterpret_cast<const char*>(ptr), len, seed);
+  }
 }
 
-template <bool kPrefetch>
+template <bool CaseInsensitive = false>
+ABSL_ATTRIBUTE_ALWAYS_INLINE inline uint64_t Hash64BitLen33To64(
+    uint64_t seed, const unsigned char* ptr, size_t len) {
+  return CityHash64Folded<CaseInsensitive>(seed, ptr, len);
+}
+
+template <bool kPrefetch, bool CaseInsensitive = false>
 ABSL_ATTRIBUTE_ALWAYS_INLINE inline uint64_t Hash64BitLenGt64(
     uint64_t seed, const unsigned char* ptr, size_t len) {
-  return hash_internal::CityHash64WithSeed(reinterpret_cast<const char*>(ptr),
-                                           len, seed);
+  return CityHash64Folded<CaseInsensitive>(seed, ptr, len);
 }
 
 #endif  // ABSL_HAVE_INTRINSIC_INT128
 
-template <int kSizeofSizeT>
+template <int kSizeofSizeT, bool CaseInsensitive = false>
 ABSL_ATTRIBUTE_ALWAYS_INLINE inline uint64_t HashBlock(
     uint64_t state, const unsigned char* data, size_t len) {
   if constexpr (kSizeofSizeT == 4) {
+    static_assert(!CaseInsensitive);
     // TODO(b/417141985): expose and use CityHash32WithSeed.
     // Note: we can't use PrecombineLengthMix here because len can be up to
     // 1024.
@@ -413,15 +469,17 @@ ABSL_ATTRIBUTE_ALWAYS_INLINE inline uint64_t HashBlock(
         hash_internal::CityHash32(reinterpret_cast<const char*>(data), len));
   } else {
     static_assert(kSizeofSizeT == 8);
-    return Hash64BitLenGt64</*kPrefetch=*/true>(state, data, len);
+    return Hash64BitLenGt64</*kPrefetch=*/true, CaseInsensitive>(state, data,
+                                                                  len);
   }
 }
 
-template <int kSizeofSizeT>
+template <int kSizeofSizeT, bool CaseInsensitive = false>
 ABSL_INTERNAL_PRESERVE_MOST ABSL_ATTRIBUTE_NOINLINE uint64_t
 SplitAndCombine(uint64_t state, const unsigned char* first, size_t len) {
   while (len >= PiecewiseChunkSize()) {
-    state = HashBlock<kSizeofSizeT>(state, first, PiecewiseChunkSize());
+    state = HashBlock<kSizeofSizeT, CaseInsensitive>(state, first,
+                                                     PiecewiseChunkSize());
     len -= PiecewiseChunkSize();
     first += PiecewiseChunkSize();
   }
@@ -429,34 +487,43 @@ SplitAndCombine(uint64_t state, const unsigned char* first, size_t len) {
   if (len == 0) {
     return state;
   }
-  return CombineContiguousImpl<kSizeofSizeT>(state, first, len);
+  if constexpr (CaseInsensitive) {
+    static_assert(kSizeofSizeT == 8);
+    return CombineContiguousImplOn64Bit<true>(state, first, len);
+  } else {
+    return CombineContiguousImpl<kSizeofSizeT>(state, first, len);
+  }
 }
 
 // Hashes inputs larger than the prefetch lookahead distance with bounded
 // software prefetching, delegating multi-chunk inputs to chunked hashing.
+template <bool CaseInsensitive = false>
 ABSL_INTERNAL_PRESERVE_MOST ABSL_ATTRIBUTE_NOINLINE uint64_t
 CombineLargeContiguousImplOn64BitWithPrefetch(uint64_t state,
                                               const unsigned char* first,
                                               size_t len) {
   assert(len > kPrefetchBytes);
   if (ABSL_PREDICT_FALSE(len > PiecewiseChunkSize())) {
-    ABSL_INTERNAL_MUSTTAIL return SplitAndCombine<8>(state, first, len);
+    ABSL_INTERNAL_MUSTTAIL return SplitAndCombine<8, CaseInsensitive>(
+        state, first, len);
   }
-  return HashBlock<8>(state, first, len);
+  return HashBlock<8, CaseInsensitive>(state, first, len);
 }
 
 // Skips software prefetching until inputs exceed the prefetch lookahead
 // distance, avoiding out-of-bounds prefetches on medium inputs.
+template <bool CaseInsensitive = false>
 ABSL_INTERNAL_PRESERVE_MOST ABSL_ATTRIBUTE_NOINLINE uint64_t
 CombineLargeContiguousImplOn64BitLengthGt64(uint64_t state,
                                             const unsigned char* first,
                                             size_t len) {
   assert(len > 64);
   if (ABSL_PREDICT_FALSE(len > kPrefetchBytes)) {
-    ABSL_INTERNAL_MUSTTAIL return CombineLargeContiguousImplOn64BitWithPrefetch(
-        state, first, len);
+    ABSL_INTERNAL_MUSTTAIL return CombineLargeContiguousImplOn64BitWithPrefetch<
+        CaseInsensitive>(state, first, len);
   }
-  return Hash64BitLenGt64</*kPrefetch=*/false>(state, first, len);
+  return Hash64BitLenGt64</*kPrefetch=*/false, CaseInsensitive>(state, first,
+                                                                len);
 }
 
 }  // namespace
@@ -483,6 +550,23 @@ CombineLargeContiguousImplOn64BitLengthGt32(uint64_t state,
         state, first, len);
   }
   return Hash64BitLen33To64(state, first, len);
+}
+
+ABSL_INTERNAL_PRESERVE_MOST ABSL_ATTRIBUTE_NOINLINE uint64_t
+CaseInsensitiveCombineLargeContiguousImplOn64BitLengthGt32(
+    uint64_t state, const unsigned char* first, size_t len) {
+  assert(len > 32);
+  assert(sizeof(size_t) == 8);  // NOLINT(misc-static-assert)
+  if (ABSL_PREDICT_FALSE(len > 64)) {
+    ABSL_INTERNAL_MUSTTAIL return CombineLargeContiguousImplOn64BitLengthGt64<
+        true>(state, first, len);
+  }
+  return Hash64BitLen33To64<true>(state, first, len);
+}
+
+uint64_t CaseInsensitiveHash64(const char* data, size_t len) {
+  return CombineContiguousImplOn64Bit<true>(
+      kStaticRandomData[0], reinterpret_cast<const unsigned char*>(data), len);
 }
 
 ABSL_CONST_INIT const void* const MixingHashState::kSeed = &kSeed;

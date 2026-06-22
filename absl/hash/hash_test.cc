@@ -1575,4 +1575,33 @@ TEST(HashTest, IncompleteRecursiveTypeInFlatHashSet) {
   EXPECT_EQ(absl::HashOf(root), absl::HashOf(root));
 }
 
+// Every length class: the small, 9..16, 17..32 and 33..64 byte paths, large
+// inputs with and without prefetching, and inputs over several chunks.
+TEST(HashTest, CaseInsensitiveHash64IgnoresAsciiCase) {
+  const size_t kChunkSize = absl::hash_internal::PiecewiseChunkSize();
+  for (size_t len = 0; len <= 4 * kChunkSize + 7;
+       len += (len < 140 ? 1 : 37)) {
+    SCOPED_TRACE(len);
+    std::string lower;
+    std::string mixed;
+    for (size_t i = 0; i < len; ++i) {
+      const char c = "az09_.-@ \x80\xff"[(i * 7 + len) % 11];
+      lower.push_back(c);
+      mixed.push_back(c >= 'a' && c <= 'z' && i % 2 == 0
+                          ? static_cast<char>(c - 'a' + 'A')
+                          : c);
+    }
+    const uint64_t hash = absl::hash_internal::CaseInsensitiveHash64(
+        lower.data(), lower.size());
+    EXPECT_EQ(hash, absl::hash_internal::CaseInsensitiveHash64(mixed.data(),
+                                                                mixed.size()));
+    if (len > 0) {
+      std::string changed = lower;
+      changed[len / 2] ^= 0x01;
+      EXPECT_NE(hash, absl::hash_internal::CaseInsensitiveHash64(
+                          changed.data(), changed.size()));
+    }
+  }
+}
+
 }  // namespace
