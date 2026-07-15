@@ -645,9 +645,8 @@ TEST(Base64, EscapeAndUnescape) {
 
 TEST(Base64, Padding) {
   // Padding is optional.
-  // '.' is an acceptable padding character, just like '='.
   std::initializer_list<std::string_view> good_padding = {
-      "YQ", "YQ==", "YQ=.", "YQ.=", "YQ..",
+      "YQ", "YQ==",
   };
   for (std::string_view b64 : good_padding) {
     std::string decoded;
@@ -658,8 +657,9 @@ TEST(Base64, Padding) {
     EXPECT_EQ(websafe_decoded, "a");
   }
   std::initializer_list<std::string_view> bad_padding = {
-      "YQ=",   "YQ.",   "YQ===", "YQ==.",  "YQ=.=",  "YQ=..",   "YQ.==",
-      "YQ.=.", "YQ..=", "YQ...", "YQ====", "YQ....", "YQ=====", "YQ.....",
+      "YQ=",   "YQ.",   "YQ=.",  "YQ.=",  "YQ..",   "YQ===",  "YQ==.",
+      "YQ=.=", "YQ=..", "YQ.==", "YQ.=.", "YQ..=",  "YQ...",  "YQ====",
+      "YQ....", "YQ=====", "YQ.....",
   };
   for (std::string_view b64 : bad_padding) {
     std::string decoded;
