@@ -645,13 +645,9 @@ TEST(Base64, EscapeAndUnescape) {
 
 TEST(Base64, Padding) {
   // Padding is optional.
-  // '.' is an acceptable padding character, just like '='.
   std::initializer_list<absl::string_view> good_padding = {
     "YQ",
     "YQ==",
-    "YQ=.",
-    "YQ.=",
-    "YQ..",
   };
   for (absl::string_view b64 : good_padding) {
     std::string decoded;
@@ -664,6 +660,9 @@ TEST(Base64, Padding) {
   std::initializer_list<absl::string_view> bad_padding = {
     "YQ=",
     "YQ.",
+    "YQ=.",
+    "YQ.=",
+    "YQ..",
     "YQ===",
     "YQ==.",
     "YQ=.=",
