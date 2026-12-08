@@ -644,6 +644,24 @@ std::string WebSafeBase64Escape(absl::string_view src) {
                                       simdutf::base64_url);
 }
 
+bool HexStringToBytes(absl::string_view hex, absl::Span<char> bytes) {
+  if (hex.size() != bytes.size() * 2) {
+    return false;
+  }
+  auto hex_p = hex.cbegin();
+  for (char& byte : bytes) {
+    int h1 = absl::kHexValueStrict[static_cast<size_t>(
+        static_cast<uint8_t>(*hex_p++))];
+    int h2 = absl::kHexValueStrict[static_cast<size_t>(
+        static_cast<uint8_t>(*hex_p++))];
+    if (h1 == -1 || h2 == -1) {
+      return false;
+    }
+    byte = static_cast<char>((h1 << 4) + h2);
+  }
+  return true;
+}
+
 bool HexStringToBytes(absl::string_view hex, std::string* absl_nonnull bytes) {
   std::string output;
 
@@ -654,18 +672,8 @@ bool HexStringToBytes(absl::string_view hex, std::string* absl_nonnull bytes) {
 
   StringResizeAndOverwrite(
       output, num_bytes, [hex](char* buf, size_t buf_size) {
-        auto hex_p = hex.cbegin();
-        for (size_t i = 0; i < buf_size; ++i) {
-          int h1 = absl::kHexValueStrict[static_cast<size_t>(
-              static_cast<uint8_t>(*hex_p++))];
-          int h2 = absl::kHexValueStrict[static_cast<size_t>(
-              static_cast<uint8_t>(*hex_p++))];
-          if (h1 == -1 || h2 == -1) {
-            return size_t{0};
-          }
-          buf[i] = static_cast<char>((h1 << 4) + h2);
-        }
-        return buf_size;
+        return HexStringToBytes(hex, absl::MakeSpan(buf, buf_size)) ? buf_size
+                                                                    : size_t{0};
       });
 
   if (output.size() != num_bytes) {

@@ -33,6 +33,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/string_view.h"
+#include "absl/types/span.h"
 
 namespace {
 
@@ -744,6 +745,31 @@ TEST(Escaping, HexStringToBytesBackToHex) {
   // Ensure there is no sign extension bug on a signed char.
   hex.assign("\xC8" "b", 2);
   EXPECT_FALSE(absl::HexStringToBytes(hex, &bytes));
+}
+
+TEST(Escaping, HexStringToBytesIntoSpan) {
+  constexpr absl::string_view kTestHex = "1c2F0032f4";
+  constexpr absl::string_view kTestBytes =
+      absl::string_view("\x1c\x2f\x00\x32\xf4", 5);
+
+  std::array<char, 5> bytes;
+  EXPECT_TRUE(absl::HexStringToBytes(kTestHex, absl::MakeSpan(bytes)));
+  EXPECT_EQ(absl::string_view(bytes.data(), bytes.size()), kTestBytes);
+
+  // The output must be exactly half as long as the input.
+  EXPECT_FALSE(absl::HexStringToBytes("1c2f00", absl::MakeSpan(bytes)));
+  EXPECT_FALSE(absl::HexStringToBytes("1c2f0032f401", absl::MakeSpan(bytes)));
+  EXPECT_FALSE(absl::HexStringToBytes("1c2f0032f", absl::MakeSpan(bytes)));
+
+  // Not hex.
+  EXPECT_FALSE(absl::HexStringToBytes("1c2f0032ft", absl::MakeSpan(bytes)));
+
+  // Ensure there is no sign extension bug on a signed char.
+  const std::string hex = {'\xC8', 'b'};
+  EXPECT_FALSE(absl::HexStringToBytes(hex, absl::MakeSpan(bytes.data(), 1)));
+
+  // Empty input into an empty span.
+  EXPECT_TRUE(absl::HexStringToBytes("", absl::Span<char>()));
 }
 
 TEST(HexAndBack, HexStringToBytes_and_BytesToHexString) {
