@@ -260,6 +260,14 @@ static constexpr size_t ValidateAsciiCasefold() {
 
 static_assert(ValidateAsciiCasefold() == 0, "error in case conversion");
 
+void AsciiStrToLower(char* absl_nonnull dst, absl::string_view src) {
+  AsciiStrCaseFoldToBuffer<false>(dst, src);
+}
+
+void AsciiStrToUpper(char* absl_nonnull dst, absl::string_view src) {
+  AsciiStrCaseFoldToBuffer<true>(dst, src);
+}
+
 }  // namespace ascii_internal
 
 void AsciiStrToLower(std::string* absl_nonnull s) {
