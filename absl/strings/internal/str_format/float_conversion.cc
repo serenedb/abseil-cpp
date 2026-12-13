@@ -39,6 +39,7 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
+#include "zmij.h"
 
 namespace absl {
 ABSL_NAMESPACE_BEGIN
@@ -2067,9 +2068,46 @@ bool FloatToSink(const Float v, const FormatConversionSpecImpl &conv,
   size_t precision =
       conv.precision() < 0 ? 6 : static_cast<size_t>(conv.precision());
 
-  auto decomposed = Decompose(abs_v);
-
   FormatConversionChar c = conv.conversion_char();
+
+  // zmij's precision writers print what printf does, fastest. They have no
+  // alternative form.
+  if constexpr (std::is_same<Float, double>::value) {
+    if (!conv.has_alt_flag()) {
+      char digits[zmij::buffer_sizes<double>::fixed];
+      char* end = nullptr;
+      if (c == FormatConversionCharInternal::f ||
+          c == FormatConversionCharInternal::F) {
+        if (precision <= 18) {
+          end = zmij::detail::write_fixed(digits, abs_v,
+                                          static_cast<int>(precision));
+        }
+      } else if (c == FormatConversionCharInternal::e ||
+                 c == FormatConversionCharInternal::E) {
+        if (precision <= 17) {
+          end = zmij::detail::write_scientific(
+              digits, abs_v, static_cast<int>(precision) + 1);
+        }
+      } else if (c == FormatConversionCharInternal::g ||
+                 c == FormatConversionCharInternal::G) {
+        if (precision <= 18) {
+          end = zmij::detail::write_general(
+              digits, abs_v, std::max(static_cast<int>(precision), 1));
+        }
+      }
+      if (end != nullptr) {
+        if (FormatConversionCharIsUpper(c)) {
+          std::replace(digits, end, 'e', 'E');
+        }
+        FinalPrint({sign_char, precision, conv, sink},
+                   absl::string_view(digits, static_cast<size_t>(end - digits)),
+                   0, 0, absl::string_view());
+        return true;
+      }
+    }
+  }
+
+  auto decomposed = Decompose(abs_v);
 
   if (c == FormatConversionCharInternal::f ||
       c == FormatConversionCharInternal::F) {
