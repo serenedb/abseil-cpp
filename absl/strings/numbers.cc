@@ -46,6 +46,7 @@
 #include "absl/strings/charconv.h"
 #include "absl/strings/match.h"
 #include "absl/strings/string_view.h"
+#include "zmij-int-inl.h"
 
 namespace absl {
 ABSL_NAMESPACE_BEGIN
@@ -149,9 +150,11 @@ bool SimpleAtob(absl::string_view str, bool* absl_nonnull out) {
 // terminating the string).
 // ----------------------------------------------------------------------
 
+#if !(defined(ABSL_HAVE_INTRINSIC_INT128) && ZMIJ_USE_INT128)
 namespace {
 
-// Various routines to encode integers to strings.
+// Various routines to encode integers to strings, for 128-bit values where
+// zmij has no 128-bit writer.
 
 // We split data encodings into a group of 2 digits, 4 digits, 8 digits as
 // it's easier to combine powers of two into scalar arithmetic.
@@ -330,60 +333,58 @@ ABSL_ATTRIBUTE_ALWAYS_INLINE inline char* absl_nonnull EncodeFullU128(
 }
 
 }  // namespace
+#endif
 
 void numbers_internal::PutTwoDigits(uint32_t i, char* absl_nonnull buf) {
   assert(i < 100);
-  uint32_t base = kTwoZeroBytes;
-  uint32_t div10 = (i * kDivisionBy10Mul) / kDivisionBy10Div;
-  uint32_t mod10 = i - 10u * div10;
-  base += div10 + (mod10 << 8);
-  little_endian::Store16(buf, static_cast<uint16_t>(base));
+  memcpy(buf, zmij::itoa::digits2(i), 2);
 }
 
+// zmij's write_unsigned and write_signed take no branch on the digit count and
+// store up to 16 bytes past the digits, within kFastToBufferSize.
 char* absl_nonnull numbers_internal::FastIntToBuffer(
     uint32_t n, char* absl_nonnull out_str) {
-  out_str = EncodeFullU32(n, out_str);
+  out_str = zmij::itoa::write_unsigned(out_str, n);
   *out_str = '\0';
   return out_str;
 }
 
 char* absl_nonnull numbers_internal::FastIntToBuffer(
     int32_t i, char* absl_nonnull buffer) {
-  uint32_t u = static_cast<uint32_t>(i);
-  if (i < 0) {
-    *buffer++ = '-';
-    // We need to do the negation in modular (i.e., "unsigned")
-    // arithmetic; MSVC++ apparently warns for plain "-u", so
-    // we write the equivalent expression "0 - u" instead.
-    u = 0 - u;
-  }
-  buffer = EncodeFullU32(u, buffer);
+  buffer = zmij::itoa::write_signed(buffer, i);
   *buffer = '\0';
   return buffer;
 }
 
 char* absl_nonnull numbers_internal::FastIntToBuffer(
     uint64_t i, char* absl_nonnull buffer) {
-  buffer = EncodeFullU64(i, buffer);
+  buffer = zmij::itoa::write_unsigned(buffer, i);
   *buffer = '\0';
   return buffer;
 }
 
 char* absl_nonnull numbers_internal::FastIntToBuffer(
     int64_t i, char* absl_nonnull buffer) {
-  uint64_t u = static_cast<uint64_t>(i);
-  if (i < 0) {
-    *buffer++ = '-';
-    // We need to do the negation in modular (i.e., "unsigned")
-    // arithmetic; MSVC++ apparently warns for plain "-u", so
-    // we write the equivalent expression "0 - u" instead.
-    u = 0 - u;
-  }
-  buffer = EncodeFullU64(u, buffer);
+  buffer = zmij::itoa::write_signed(buffer, i);
   *buffer = '\0';
   return buffer;
 }
 
+#if defined(ABSL_HAVE_INTRINSIC_INT128) && ZMIJ_USE_INT128
+char* absl_nonnull numbers_internal::FastIntToBuffer(
+    uint128 i, char* absl_nonnull buffer) {
+  buffer = zmij::itoa::write_unsigned(buffer, static_cast<unsigned __int128>(i));
+  *buffer = '\0';
+  return buffer;
+}
+
+char* absl_nonnull numbers_internal::FastIntToBuffer(
+    int128 i, char* absl_nonnull buffer) {
+  buffer = zmij::itoa::write_signed(buffer, static_cast<__int128>(i));
+  *buffer = '\0';
+  return buffer;
+}
+#else
 char* absl_nonnull numbers_internal::FastIntToBuffer(
     uint128 i, char* absl_nonnull buffer) {
   buffer = EncodeFullU128(i, buffer);
@@ -402,6 +403,7 @@ char* absl_nonnull numbers_internal::FastIntToBuffer(
   *buffer = '\0';
   return buffer;
 }
+#endif
 
 // Although DBL_DIG is typically 15, DBL_MAX is normally represented with 17
 // digits of precision. When converted to a string value with fewer digits

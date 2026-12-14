@@ -103,33 +103,15 @@ class IntDigits {
   }
 
   void PrintAsDec(int128 v) {
-    auto u = static_cast<uint128>(v);
-    bool add_neg = false;
-    if (v < 0) {
-      add_neg = true;
-      u = uint128{} - u;
-    }
-    PrintAsDec(u, add_neg);
+    start_ = storage_;
+    size_ = static_cast<size_t>(numbers_internal::FastIntToBuffer(v, storage_) -
+                                storage_);
   }
 
-  void PrintAsDec(uint128 v, bool add_neg = false) {
-    // This function can be sped up if needed. We can call FastIntToBuffer
-    // twice, or fix FastIntToBuffer to support uint128.
-    char *p = storage_ + sizeof(storage_);
-    do {
-      p -= 2;
-      numbers_internal::PutTwoDigits(static_cast<uint32_t>(v % 100), p);
-      v /= 100;
-    } while (v);
-    if (p[0] == '0') {
-      // We printed one too many hexits.
-      ++p;
-    }
-    if (add_neg) {
-      *--p = '-';
-    }
-    size_ = static_cast<size_t>(storage_ + sizeof(storage_) - p);
-    start_ = p;
+  void PrintAsDec(uint128 v) {
+    start_ = storage_;
+    size_ = static_cast<size_t>(numbers_internal::FastIntToBuffer(v, storage_) -
+                                storage_);
   }
 
   // Print the unsigned integer as hex using lowercase.
@@ -188,7 +170,7 @@ class IntDigits {
   const char *start_;
   size_t size_;
   // Max size: 128 bit value as octal -> 43 digits, plus sign char
-  char storage_[128 / 3 + 1 + 1];
+  char storage_[numbers_internal::kFastToBuffer128Size];
 };
 
 // Note: 'o' conversions do not have a base indicator, it's just that

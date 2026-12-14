@@ -174,7 +174,7 @@ bool safe_strtou64_base(absl::string_view text, uint64_t* absl_nonnull value,
 bool safe_strtou128_base(absl::string_view text,
                          absl::uint128* absl_nonnull value, int base);
 
-inline constexpr int kFastToBuffer128Size = 41;
+inline constexpr int kFastToBuffer128Size = 50;
 inline constexpr int kFastToBufferSize = 32;
 inline constexpr int kSixDigitsToBufferSize = 16;
 
