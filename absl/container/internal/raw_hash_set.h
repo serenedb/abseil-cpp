@@ -3319,7 +3319,13 @@ class raw_hash_set {
     if (res.second) {
       slot_type* slot = res.first;
       allocator_type alloc(char_alloc_ref());
-      std::forward<F>(f)(constructor(&alloc, &slot));
+      ABSL_INTERNAL_TRY { std::forward<F>(f)(constructor(&alloc, &slot)); }
+      ABSL_INTERNAL_CATCH_ANY {
+        if (slot != nullptr) {
+          erase_meta_only(non_iterable_iterator_at_slot(slot));
+        }
+        ABSL_INTERNAL_RETHROW;
+      }
       ABSL_SWISSTABLE_ASSERT(!slot);
     }
     return non_iterable_iterator_at_slot(res.first);
@@ -3633,7 +3639,12 @@ class raw_hash_set {
   struct InsertSlot {
     template <class K, class... Args>
     std::pair<iterator, bool> operator()(const K& key, Args&&...) && {
-      auto res = s.find_or_prepare_insert(key);
+      std::pair<slot_type*, bool> res;
+      ABSL_INTERNAL_TRY { res = s.find_or_prepare_insert(key); }
+      ABSL_INTERNAL_CATCH_ANY {
+        if (do_destroy) s.destroy(&slot);
+        ABSL_INTERNAL_RETHROW;
+      }
       if (res.second) {
         s.transfer(res.first, &slot);
       } else if (do_destroy) {
@@ -4065,7 +4076,11 @@ class raw_hash_set {
   // POSTCONDITION: *m.iterator_at(i) == value_type(forward<Args>(args)...).
   template <class... Args>
   void emplace_at(slot_type* slot, Args&&... args) {
-    construct(slot, std::forward<Args>(args)...);
+    ABSL_INTERNAL_TRY { construct(slot, std::forward<Args>(args)...); }
+    ABSL_INTERNAL_CATCH_ANY {
+      erase_meta_only(non_iterable_iterator_at_slot(slot));
+      ABSL_INTERNAL_RETHROW;
+    }
 
     // When is_small, find calls find_small and if size is 0, then it will
     // return an end iterator. This can happen in the raw_hash_set copy ctor.

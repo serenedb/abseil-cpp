@@ -46,6 +46,7 @@
 #include "absl/algorithm/container.h"
 #include "absl/base/attributes.h"
 #include "absl/base/config.h"
+#include "absl/base/macros.h"
 #include "absl/container/hash_container_defaults.h"
 #include "absl/container/internal/container_memory.h"
 #include "absl/container/internal/node_slot_policy.h"
@@ -655,8 +656,14 @@ class NodeHashMapPolicy
         Allocator>::template rebind_alloc<value_type>;
     PairAlloc pair_alloc(*alloc);
     value_type* res = std::allocator_traits<PairAlloc>::allocate(pair_alloc, 1);
-    std::allocator_traits<PairAlloc>::construct(pair_alloc, res,
-                                                std::forward<Args>(args)...);
+    ABSL_INTERNAL_TRY {
+      std::allocator_traits<PairAlloc>::construct(pair_alloc, res,
+                                                  std::forward<Args>(args)...);
+    }
+    ABSL_INTERNAL_CATCH_ANY {
+      std::allocator_traits<PairAlloc>::deallocate(pair_alloc, res, 1);
+      ABSL_INTERNAL_RETHROW;
+    }
     return res;
   }
 

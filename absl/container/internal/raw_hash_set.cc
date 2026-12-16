@@ -30,6 +30,7 @@
 #include "absl/base/dynamic_annotations.h"
 #include "absl/base/internal/endian.h"
 #include "absl/base/internal/raw_logging.h"
+#include "absl/base/macros.h"
 #include "absl/base/optimization.h"
 #include "absl/container/internal/container_memory.h"
 #include "absl/container/internal/hashtable_control_bytes.h"
@@ -2507,10 +2508,16 @@ void Copy(CommonFields& common, const PolicyFunctions& __restrict policy,
             : SlotAddress(other.slot_array(other_capacity),
                           FindFirstFullSlot(0, other_capacity, other.control()),
                           slot_size);
-    copy_fn(&common,
-            soo_enabled ? common.soo_data()
-                        : SingleSlotAddress</*kSooEnabled=*/false>(common),
-            other_slot);
+    ABSL_INTERNAL_TRY {
+      copy_fn(&common,
+              soo_enabled ? common.soo_data()
+                          : SingleSlotAddress</*kSooEnabled=*/false>(common),
+              other_slot);
+    }
+    ABSL_INTERNAL_CATCH_ANY {
+      EraseMetaOnlySmall(common, soo_enabled, slot_size);
+      ABSL_INTERNAL_RETHROW;
+    }
 
     if (soo_enabled) {
       if (alloc_policy.is_hashtablez_enabled && ShouldSampleNextTable()) {
@@ -2534,20 +2541,30 @@ void Copy(CommonFields& common, const PolicyFunctions& __restrict policy,
   auto hasher = policy.hash_slot;
   const size_t seed = common.seed().seed();
   void* target_slot_array = common.slot_array(cap);
-  IterateOverFullSlotsImpl(
-      other, slot_size, [&](const ctrl_t*, void* that_slot) {
-        // The table is guaranteed to be empty, so we can do faster than
-        // a full `insert`.
-        const size_t hash = (*hasher)(hash_fn, that_slot, seed);
-        ctrl_t* ctrl = common.control();
-        FindInfo target = find_first_non_full(cap, ctrl, hash);
-        offset = target.offset;
-        SetCtrl(common, cap, ctrl, offset, H2(hash), slot_size);
-        infoz.RecordInsertMiss(hash, target.probe_length);
-        copy_fn(&common, SlotAddress(target_slot_array, offset, slot_size),
-                that_slot);
-        common.maybe_increment_generation_on_insert();
-      });
+  size_t copied = 0;
+  ABSL_INTERNAL_TRY {
+    IterateOverFullSlotsImpl(
+        other, slot_size, [&](const ctrl_t*, void* that_slot) {
+          // The table is guaranteed to be empty, so we can do faster than
+          // a full `insert`.
+          const size_t hash = (*hasher)(hash_fn, that_slot, seed);
+          ctrl_t* ctrl = common.control();
+          FindInfo target = find_first_non_full(cap, ctrl, hash);
+          offset = target.offset;
+          SetCtrl(common, cap, ctrl, offset, H2(hash), slot_size);
+          infoz.RecordInsertMiss(hash, target.probe_length);
+          copy_fn(&common, SlotAddress(target_slot_array, offset, slot_size),
+                  that_slot);
+          ++copied;
+          common.maybe_increment_generation_on_insert();
+        });
+  }
+  ABSL_INTERNAL_CATCH_ANY {
+    SetCtrl(common, cap, common.control(), offset, ctrl_t::kEmpty, slot_size);
+    common.increment_size(copied);
+    ResetGrowthLeft(cap, copied + blocked_element_count, common);
+    ABSL_INTERNAL_RETHROW;
+  }
   common.increment_size(size);
   ResetGrowthLeft(cap, size + blocked_element_count, common);
 }
