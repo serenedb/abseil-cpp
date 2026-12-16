@@ -44,6 +44,7 @@
 #include "absl/algorithm/container.h"
 #include "absl/base/attributes.h"
 #include "absl/base/config.h"
+#include "absl/base/macros.h"
 #include "absl/container/hash_container_defaults.h"
 #include "absl/container/internal/container_memory.h"
 #include "absl/container/internal/node_slot_policy.h"
@@ -561,8 +562,14 @@ struct NodeHashSetPolicy
         typename std::allocator_traits<Allocator>::template rebind_alloc<T>;
     ValueAlloc value_alloc(*alloc);
     T* res = std::allocator_traits<ValueAlloc>::allocate(value_alloc, 1);
-    std::allocator_traits<ValueAlloc>::construct(value_alloc, res,
-                                                 std::forward<Args>(args)...);
+    ABSL_INTERNAL_TRY {
+      std::allocator_traits<ValueAlloc>::construct(value_alloc, res,
+                                                   std::forward<Args>(args)...);
+    }
+    ABSL_INTERNAL_CATCH_ANY {
+      std::allocator_traits<ValueAlloc>::deallocate(value_alloc, res, 1);
+      ABSL_INTERNAL_RETHROW;
+    }
     return res;
   }
 

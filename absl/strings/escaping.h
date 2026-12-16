@@ -34,6 +34,7 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/string_view.h"
+#include "absl/types/span.h"
 
 namespace absl {
 ABSL_NAMESPACE_BEGIN
@@ -205,6 +206,16 @@ bool WebSafeBase64Unescape(absl::string_view src,
 // true on success.
 [[nodiscard]] bool HexStringToBytes(absl::string_view hex,
                                     std::string* absl_nonnull bytes);
+
+// HexStringToBytes()
+//
+// Converts the hexadecimal encoded data in `hex` into raw bytes written to
+// `bytes`, which the caller sizes to `hex.size() / 2`. Returns false if `hex`
+// is not exactly twice as long as `bytes` or does not consist of valid
+// hexadecimal data, leaving `bytes` in an unspecified state. Returns true on
+// success.
+[[nodiscard]] bool HexStringToBytes(absl::string_view hex,
+                                    absl::Span<char> bytes);
 
 // HexStringToBytes()
 //

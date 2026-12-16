@@ -119,6 +119,7 @@ cc_library(
         "//absl/numeric:bits",
         "//absl/numeric:int128",
         "//absl/types:source_location",
+        "//absl/types:span",
     ],
 )
 
@@ -253,6 +254,7 @@ cc_test(
         "//absl/base:core_headers",
         "//absl/container:fixed_array",
         "//absl/log:check",
+        "//absl/types:span",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

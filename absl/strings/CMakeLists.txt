@@ -87,6 +87,7 @@ absl_cc_library(
     absl::string_view
     absl::strings_append_and_overwrite
     absl::strings_internal
+    absl::span
     absl::strings_resize_and_overwrite
     absl::throw_delegate
     absl::type_traits
@@ -251,6 +252,7 @@ absl_cc_test(
     absl::check
     absl::core_headers
     absl::fixed_array
+    absl::span
     absl::str_format
     absl::string_view
     absl::strings
