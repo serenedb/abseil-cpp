@@ -536,26 +536,20 @@ bool Base64UnescapeInternal(const char* absl_nullable src, size_t slen,
   return ok;
 }
 
-/* clang-format off */
-constexpr std::array<uint8_t, 256> kHexValueLenient = {
-    0,  0,  0,  0,  0,  0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0,  0,  0,  0,  0,  0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0,  0,  0,  0,  0,  0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0,  1,  2,  3,  4,  5,  6, 7, 8, 9, 0, 0, 0, 0, 0, 0,  // '0'..'9'
-    0, 10, 11, 12, 13, 14, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0,  // 'A'..'F'
-    0,  0,  0,  0,  0,  0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 10, 11, 12, 13, 14, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0,  // 'a'..'f'
-    0,  0,  0,  0,  0,  0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0,  0,  0,  0,  0,  0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0,  0,  0,  0,  0,  0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0,  0,  0,  0,  0,  0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0,  0,  0,  0,  0,  0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0,  0,  0,  0,  0,  0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0,  0,  0,  0,  0,  0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0,  0,  0,  0,  0,  0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0,  0,  0,  0,  0,  0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-};
-/* clang-format on */
+constexpr unsigned HexDigitValue(unsigned char c) {
+  return (c & 0xfu) + 9u * (c >> 6);
+}
+
+constexpr bool IsHexDigit(unsigned char c) {
+  return (static_cast<unsigned char>(c - '0') < 10) |
+         (static_cast<unsigned char>((c | 0x20) - 'a') < 6);
+}
+
+char HexPairValue(const char* absl_nonnull pair) {
+  const unsigned high = HexDigitValue(static_cast<unsigned char>(pair[0]));
+  const unsigned low = HexDigitValue(static_cast<unsigned char>(pair[1]));
+  return static_cast<char>(high << 4 | low);
+}
 
 // This is a templated function so that T can be either a char*
 // or a string.  This works because we use the [] operator to access
@@ -564,8 +558,7 @@ template <typename T>
 void HexStringToBytesInternal(const char* absl_nullable from, T to,
                               size_t num) {
   for (size_t i = 0; i < num; i++) {
-    to[i] = static_cast<char>(kHexValueLenient[from[i * 2] & 0xFF] << 4) +
-            static_cast<char>(kHexValueLenient[from[i * 2 + 1] & 0xFF]);
+    to[i] = HexPairValue(from + 2 * i);
   }
 }
 
@@ -656,18 +649,13 @@ bool HexStringToBytes(absl::string_view hex, std::string* absl_nonnull bytes) {
 
   StringResizeAndOverwrite(
       output, num_bytes, [hex](char* buf, size_t buf_size) {
-        auto hex_p = hex.cbegin();
+        bool valid = true;
         for (size_t i = 0; i < buf_size; ++i) {
-          int h1 = absl::kHexValueStrict[static_cast<size_t>(
-              static_cast<uint8_t>(*hex_p++))];
-          int h2 = absl::kHexValueStrict[static_cast<size_t>(
-              static_cast<uint8_t>(*hex_p++))];
-          if (h1 == -1 || h2 == -1) {
-            return size_t{0};
-          }
-          buf[i] = static_cast<char>((h1 << 4) + h2);
+          valid &= IsHexDigit(static_cast<unsigned char>(hex[2 * i])) &
+                   IsHexDigit(static_cast<unsigned char>(hex[2 * i + 1]));
+          buf[i] = HexPairValue(hex.data() + 2 * i);
         }
-        return buf_size;
+        return valid ? buf_size : size_t{0};
       });
 
   if (output.size() != num_bytes) {
