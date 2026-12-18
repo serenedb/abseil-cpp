@@ -220,7 +220,7 @@ WebSafeBase64Escape(absl::string_view src, std::string* absl_nonnull dest) {
 // equivalent, writing it to a `dest` buffer, returning `true` on success. If
 // `src` contains invalid characters, `dest` is cleared and returns `false`.
 // If padding is included (note that `Base64Escape()` does produce it), it must
-// be correct. In the padding, '=' and '.' are treated identically.
+// be correct.
 bool Base64Unescape(absl::string_view src, std::string* absl_nonnull dest);
 
 // WebSafeBase64Unescape()
@@ -229,8 +229,7 @@ bool Base64Unescape(absl::string_view src, std::string* absl_nonnull dest);
 // its binary equivalent, writing it to a `dest` buffer, returning `true` on
 // success. If `src` contains invalid characters, `dest` is cleared and returns
 // `false`. If padding is included (note that `WebSafeBase64Escape()` does not
-// produce it), it must be correct. In the padding, '=' and '.' are treated
-// identically.
+// produce it), it must be correct.
 bool WebSafeBase64Unescape(absl::string_view src,
                            std::string* absl_nonnull dest);
 
