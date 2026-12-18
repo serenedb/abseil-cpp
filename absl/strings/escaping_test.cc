@@ -768,6 +768,20 @@ TEST(HexAndBack, HexStringToBytes_and_BytesToHexString) {
   EXPECT_EQ(hex_only_lower, hex_result);
 }
 
+TEST(HexAndBack, BytesToHexStringEveryLength) {
+  constexpr absl::string_view kDigits = "0123456789abcdef";
+  std::string bytes;
+  std::string hex;
+  for (int i = 0; i < 100; ++i) {
+    EXPECT_EQ(absl::BytesToHexString(bytes), hex);
+    EXPECT_EQ(absl::HexStringToBytes(hex), bytes);
+    const auto byte = static_cast<unsigned char>(i * 37 + 11);
+    bytes.push_back(static_cast<char>(byte));
+    hex.push_back(kDigits[byte >> 4]);
+    hex.push_back(kDigits[byte & 0xf]);
+  }
+}
+
 TEST(UrlEscape, Basics) {
   EXPECT_EQ(absl::UrlEscape(""), "");
   EXPECT_THAT(absl::UrlUnescape(""), Optional(Eq("")));
