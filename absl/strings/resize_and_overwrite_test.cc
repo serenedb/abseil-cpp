@@ -21,7 +21,6 @@
 #include "gtest/gtest.h"
 #include "absl/base/config.h"
 #include "absl/base/dynamic_annotations.h"
-#include "absl/base/macros.h"
 #include "absl/log/absl_check.h"
 
 namespace {
@@ -39,37 +38,6 @@ TEST_P(StringResizeAndOverwriteTest, StringResizeAndOverwrite) {
   const auto& param = GetParam();
   std::string s(param.initial_size, 'a');
   absl::StringResizeAndOverwrite(
-      s, param.requested_capacity, [&](char* p, size_t n) {
-        ABSL_CHECK_EQ(n, param.requested_capacity);
-        if (param.final_size >= param.initial_size) {
-          // Append case.
-          std::fill(p + param.initial_size, p + param.final_size, 'b');
-        } else if (param.final_size > 0) {
-          // Truncate case.
-          p[param.final_size - 1] = 'b';
-        }
-        p[param.final_size] = '\0';
-        return param.final_size;
-      });
-
-  std::string expected;
-  if (param.final_size >= param.initial_size) {
-    // Append case.
-    expected = std::string(param.initial_size, 'a') +
-               std::string(param.final_size - param.initial_size, 'b');
-  } else if (param.final_size > 0) {
-    // Truncate case.
-    expected = std::string(param.final_size - 1, 'a') + std::string("b");
-  }
-
-  EXPECT_EQ(s, expected);
-  EXPECT_EQ(s.c_str()[param.final_size], '\0');
-}
-
-TEST_P(StringResizeAndOverwriteTest, StringResizeAndOverwriteFallback) {
-  const auto& param = GetParam();
-  std::string s(param.initial_size, 'a');
-  absl::strings_internal::StringResizeAndOverwriteFallback(
       s, param.requested_capacity, [&](char* p, size_t n) {
         ABSL_CHECK_EQ(n, param.requested_capacity);
         if (param.final_size >= param.initial_size) {
@@ -190,15 +158,6 @@ TEST(StringResizeAndOverwriteCallbackTest, RvalueRefArguments) {
   EXPECT_EQ(s, "aaa");
 }
 
-bool IsHardened() {
-  bool hardened = false;
-  ABSL_HARDENING_ASSERT([&hardened]() {
-    hardened = true;
-    return true;
-  }());
-  return hardened;
-}
-
 void ExpectReusedCapacityUninitializedLastByteDies(size_t grown_size,
                                                    size_t initial_size,
                                                    size_t requested_size,
@@ -248,19 +207,6 @@ TEST(StringResizeAndOverwriteDeathTest,
   ExpectReusedCapacityUninitializedLastByteDies(
       /*grown_size=*/64, /*initial_size=*/10, /*requested_size=*/50,
       /*final_size=*/30);
-}
-
-TEST(StringResizeAndOverwriteDeathTest, OutOfBoundsReturn) {
-  if (!IsHardened()) {
-    GTEST_SKIP() << "Skipping test without hardening.";
-  }
-  std::string s;
-  EXPECT_DEATH_IF_SUPPORTED(
-      absl::StringResizeAndOverwrite(s, 5, [](char*, size_t) { return -1; }),
-      "");
-  EXPECT_DEATH_IF_SUPPORTED(absl::StringResizeAndOverwrite(
-                                s, 5, [](char*, size_t) { return size_t{6}; }),
-                            "");
 }
 
 }  // namespace

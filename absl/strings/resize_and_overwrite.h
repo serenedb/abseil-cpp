@@ -46,191 +46,14 @@
 #ifndef ABSL_STRINGS_RESIZE_AND_OVERWRITE_H_
 #define ABSL_STRINGS_RESIZE_AND_OVERWRITE_H_
 
-#include <cstddef>
 #include <string>  // IWYU pragma: keep
-#include <type_traits>
 #include <utility>
 
 #include "absl/base/config.h"
 #include "absl/base/dynamic_annotations.h"
-#include "absl/base/internal/hardening.h"
-#include "absl/base/macros.h"
-#include "absl/base/optimization.h"
-#include "absl/base/throw_delegate.h"
-
-#ifdef ABSL_HAVE_MEMORY_SANITIZER
-#include <sanitizer/msan_interface.h>
-#endif
-
-#if defined(__cpp_lib_string_resize_and_overwrite) && \
-    __cpp_lib_string_resize_and_overwrite >= 202110L
-#define ABSL_INTERNAL_HAS_RESIZE_AND_OVERWRITE 1
-#endif
 
 namespace absl {
 ABSL_NAMESPACE_BEGIN
-
-namespace strings_internal {
-
-#ifndef ABSL_INTERNAL_HAS_RESIZE_AND_OVERWRITE
-
-inline size_t ProbeResizeAndOverwriteOp(char*, size_t) { return 0; }
-
-// Prior to C++23, Google's libc++ backports resize_and_overwrite as
-// __google_nonstandard_backport_resize_and_overwrite
-template <typename T, typename = void>
-struct has__google_nonstandard_backport_resize_and_overwrite : std::false_type {
-};
-
-template <typename T>
-struct has__google_nonstandard_backport_resize_and_overwrite<
-    T,
-    std::void_t<
-        decltype(std::declval<T&>()
-                     .__google_nonstandard_backport_resize_and_overwrite(
-                         std::declval<size_t>(), ProbeResizeAndOverwriteOp))>>
-    : std::true_type {};
-
-// Prior to C++23, the version of libstdc++ that shipped with GCC >= 14
-// has __resize_and_overwrite.
-template <typename T, typename = void>
-struct has__resize_and_overwrite : std::false_type {};
-
-template <typename T>
-struct has__resize_and_overwrite<
-    T, std::void_t<decltype(std::declval<T&>().__resize_and_overwrite(
-           std::declval<size_t>(), ProbeResizeAndOverwriteOp))>>
-    : std::true_type {};
-
-// libc++ used  __resize_default_init to achieve uninitialized string resizes
-// before removing it September 2025, in favor of resize_and_overwrite.
-// https://github.com/llvm/llvm-project/commit/92f5d8df361bb1bb6dea88f86faeedfd295ab970
-template <typename T, typename = void>
-struct has__resize_default_init : std::false_type {};
-
-template <typename T>
-struct has__resize_default_init<
-    T, std::void_t<decltype(std::declval<T&>().__resize_default_init(42))>>
-    : std::true_type {};
-
-// Prior to C++23, some versions of MSVC have _Resize_and_overwrite.
-template <typename T, typename = void>
-struct has_Resize_and_overwrite : std::false_type {};
-
-template <typename T>
-struct has_Resize_and_overwrite<
-    T, std::void_t<decltype(std::declval<T&>()._Resize_and_overwrite(
-           std::declval<size_t>(), ProbeResizeAndOverwriteOp))>>
-    : std::true_type {};
-
-#endif  // ifndef ABSL_INTERNAL_HAS_RESIZE_AND_OVERWRITE
-
-// Returns a prvalue copy of `v` (equivalent to C++23 `auto(v)`). Used so
-// callbacks receive prvalues matching C++23
-// `basic_string::resize_and_overwrite` even on MSVC in C++17 mode, where `T{x}`
-// on scalar/pointer types can preserve lvalue category.
-template <typename U>
-constexpr U DecayCopy(U v) noexcept {
-  return v;
-}
-
-// Wraps `op` so that invoking it checks that the return value is in `[0, n]`.
-// Under MemorySanitizer, marks the newly grown region `[old_size, n)` as
-// uninitialized before invoking `op`.
-template <typename T, typename Op>
-struct CheckedResizeAndOverwriteOp {
-  Op op;
-#ifdef ABSL_HAVE_MEMORY_SANITIZER
-  typename T::size_type old_size;
-#endif
-
-  // Explicit `inline` preserves Clang's `inlinehint` attribute (matching a
-  // lambda's `operator()`).
-  // NOLINTNEXTLINE(readability-redundant-inline-specifier)
-  inline constexpr typename T::size_type operator()(
-      typename T::value_type* buf, const typename T::size_type n) {
-#ifdef ABSL_HAVE_MEMORY_SANITIZER
-    if (old_size < n) {
-      ABSL_ANNOTATE_MEMORY_IS_UNINITIALIZED(
-          buf + old_size, (n - old_size) * sizeof(typename T::value_type));
-    }
-#endif
-    auto raw_size = std::move(op)(DecayCopy(buf), DecayCopy(n));
-    using ReturnType = decltype(raw_size);
-    if constexpr (std::is_signed_v<ReturnType>) {
-      absl::base_internal::HardeningAssertGE(raw_size, ReturnType{0});
-    }
-    absl::base_internal::HardeningAssertLE(
-        static_cast<std::make_unsigned_t<ReturnType>>(raw_size), n);
-    return static_cast<typename T::size_type>(raw_size);
-  }
-};
-
-// Construct `CheckedResizeAndOverwriteOp` directly as an aggregate at call
-// sites rather than via a factory function. Wrapping construction in a helper
-// function adds an intermediate call and extra move of `op`, regressing binary
-// size (b/597878593).
-#ifdef ABSL_HAVE_MEMORY_SANITIZER
-#define ABSL_INTERNAL_CHECKED_RESIZE_AND_OVERWRITE_OP(T, Op, op, old_size) \
-  strings_internal::CheckedResizeAndOverwriteOp<T, Op> {                   \
-    std::move(op), old_size                                                \
-  }
-#else
-#define ABSL_INTERNAL_CHECKED_RESIZE_AND_OVERWRITE_OP(T, Op, op, old_size) \
-  strings_internal::CheckedResizeAndOverwriteOp<T, Op> { std::move(op) }
-#endif
-
-// A less-efficient fallback implementation that uses resize().
-template <typename T, typename Op>
-void StringResizeAndOverwriteFallback(T& str, typename T::size_type n, Op op) {
-  if (ABSL_PREDICT_FALSE(n > str.max_size())) {
-    ThrowStdLengthError("absl::StringResizeAndOverwrite");
-  }
-#ifdef ABSL_HAVE_MEMORY_SANITIZER
-  const typename T::size_type old_size = str.size();
-#endif
-  str.resize(n);
-  typename T::size_type new_size =
-      ABSL_INTERNAL_CHECKED_RESIZE_AND_OVERWRITE_OP(T, Op, op, old_size)(
-          str.data(), n);
-  absl::base_internal::HardeningAssert(str.data()[n] ==
-                                       typename T::value_type{});
-  str.erase(new_size);
-}
-
-template <typename T, typename Op>
-void StringResizeAndOverwriteImpl(T& str, typename T::size_type n, Op op) {
-#ifdef ABSL_HAVE_MEMORY_SANITIZER
-  [[maybe_unused]] const typename T::size_type old_size = str.size();
-#endif
-#ifdef ABSL_INTERNAL_HAS_RESIZE_AND_OVERWRITE
-  str.resize_and_overwrite(
-      n, ABSL_INTERNAL_CHECKED_RESIZE_AND_OVERWRITE_OP(T, Op, op, old_size));
-#else
-  if constexpr (strings_internal::
-                    has__google_nonstandard_backport_resize_and_overwrite<
-                        T>::value) {
-    str.__google_nonstandard_backport_resize_and_overwrite(
-        n, ABSL_INTERNAL_CHECKED_RESIZE_AND_OVERWRITE_OP(T, Op, op, old_size));
-  } else if constexpr (strings_internal::has__resize_and_overwrite<T>::value) {
-    str.__resize_and_overwrite(
-        n, ABSL_INTERNAL_CHECKED_RESIZE_AND_OVERWRITE_OP(T, Op, op, old_size));
-  } else if constexpr (strings_internal::has__resize_default_init<T>::value) {
-    str.__resize_default_init(n);
-    str.__resize_default_init(ABSL_INTERNAL_CHECKED_RESIZE_AND_OVERWRITE_OP(
-        T, Op, op, old_size)(str.data(), n));
-  } else if constexpr (strings_internal::has_Resize_and_overwrite<T>::value) {
-    str._Resize_and_overwrite(
-        n, ABSL_INTERNAL_CHECKED_RESIZE_AND_OVERWRITE_OP(T, Op, op, old_size));
-  } else {
-    strings_internal::StringResizeAndOverwriteFallback(str, n, std::move(op));
-  }
-#endif
-}
-
-#undef ABSL_INTERNAL_CHECKED_RESIZE_AND_OVERWRITE_OP
-
-}  // namespace strings_internal
 
 // Resizes `str` to contain at most `n` characters, using the user-provided
 // operation `op` to modify the possibly indeterminate contents. `op` must
@@ -248,9 +71,14 @@ template <typename T, typename Op>
 void StringResizeAndOverwrite(T& str, typename T::size_type n, Op op) {
 #ifdef ABSL_HAVE_MEMORY_SANITIZER
   const typename T::size_type old_size = str.size();
-#endif
-  strings_internal::StringResizeAndOverwriteImpl(str, n, std::move(op));
-#ifdef ABSL_HAVE_MEMORY_SANITIZER
+  str.resize_and_overwrite(n, [old_size, &op](auto* buf, auto buf_size) {
+    if (old_size < buf_size) {
+      ABSL_ANNOTATE_MEMORY_IS_UNINITIALIZED(
+          buf + old_size,
+          (buf_size - old_size) * sizeof(typename T::value_type));
+    }
+    return std::move(op)(auto(buf), auto(buf_size));
+  });
   // Only check the newly grown region `[old_size, str.size()]` (including the
   // trailing NUL terminator). Checking the entire string would cause quadratic
   // MSan verification on repeated small appends or shrinks.
@@ -262,12 +90,12 @@ void StringResizeAndOverwrite(T& str, typename T::size_type n, Op op) {
     __msan_check_mem_is_initialized(str.data() + str.size(),
                                     sizeof(typename T::value_type));
   }
+#else
+  str.resize_and_overwrite(n, std::move(op));
 #endif
 }
 
 ABSL_NAMESPACE_END
 }  // namespace absl
-
-#undef ABSL_INTERNAL_HAS_RESIZE_AND_OVERWRITE
 
 #endif  // ABSL_STRINGS_RESIZE_AND_OVERWRITE_H_
