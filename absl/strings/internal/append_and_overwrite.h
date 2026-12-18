@@ -15,24 +15,15 @@
 #ifndef ABSL_STRINGS_INTERNAL_APPEND_AND_OVERWRITE_H_
 #define ABSL_STRINGS_INTERNAL_APPEND_AND_OVERWRITE_H_
 
+#include <utility>
+
 #include "absl/base/config.h"
-#include "absl/base/internal/hardening.h"
-#include "absl/base/macros.h"
-#include "absl/base/optimization.h"
-#include "absl/base/throw_delegate.h"
-#include "absl/strings/resize_and_overwrite.h"
+#include "absl/base/dynamic_annotations.h"
 
 namespace absl {
 ABSL_NAMESPACE_BEGIN
 namespace strings_internal {
 
-// An internal-only variant similar to `absl::StringResizeAndOverwrite()`
-// optimized for repeated appends to a string that uses exponential growth so
-// that the amortized complexity of increasing the string size by a small amount
-// is O(1), in contrast to O(str.size()) in the case of precise growth. Use of
-// this function is subtle; see https://reviews.llvm.org/D102727 to understand
-// the tradeoffs.
-//
 // Appends at most `append_n` characters to `str`, using the user-provided
 // operation `append_op` to modify the possibly indeterminate
 // contents. `append_op` must return the length of the buffer appended to `str`.
@@ -46,36 +37,13 @@ namespace strings_internal {
 template <typename T, typename Op>
 void StringAppendAndOverwrite(T& str, typename T::size_type append_n,
                               Op append_op) {
-  if (ABSL_PREDICT_FALSE(append_n > str.max_size() - str.size())) {
-    ThrowStdLengthError("absl::strings_internal::StringAppendAndOverwrite");
-  }
-
-  auto old_size = str.size();
-  auto resize = old_size + append_n;
-
-  if (resize > str.capacity()) {
-    // Make sure to always grow by at least a factor of 2x.
-    const auto min_growth = str.capacity();
-    if (ABSL_PREDICT_FALSE(str.capacity() > str.max_size() - min_growth)) {
-      str.reserve(str.max_size());
-    } else if (resize < str.capacity() + min_growth) {
-      str.reserve(str.capacity() + min_growth);
-    }
-  }
-
-  // Avoid calling StringResizeAndOverwrite() here since it does an MSAN
-  // verification on the entire string. StringResizeAndOverwriteImpl() is
-  // StringResizeAndOverwrite() without the MSAN verification.
-  StringResizeAndOverwriteImpl(
-      str, resize,
-      [old_size, append_n, do_append = std::move(append_op)](
-          typename T::value_type* data_ptr, typename T::size_type) mutable {
-        typename T::size_type num_appended = static_cast<typename T::size_type>(
-            std::move(do_append)(data_ptr + old_size, append_n));
-        absl::base_internal::HardeningAssertGE(num_appended,
-                                               typename T::size_type{0});
-        absl::base_internal::HardeningAssertLE(num_appended, append_n);
-        return old_size + num_appended;
+  const auto old_size = str.size();
+  str.resize_and_overwrite(
+      old_size + append_n,
+      [old_size, append_n, &append_op](typename T::value_type* data_ptr,
+                                       typename T::size_type) {
+        return old_size + static_cast<typename T::size_type>(std::move(
+                              append_op)(data_ptr + old_size, append_n));
       });
 
 #if defined(ABSL_HAVE_MEMORY_SANITIZER)

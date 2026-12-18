@@ -64,37 +64,6 @@ TEST_P(StringResizeAndOverwriteTest, StringResizeAndOverwrite) {
   EXPECT_EQ(s.c_str()[param.final_size], '\0');
 }
 
-TEST_P(StringResizeAndOverwriteTest, StringResizeAndOverwriteFallback) {
-  const auto& param = GetParam();
-  std::string s(param.initial_size, 'a');
-  absl::strings_internal::StringResizeAndOverwriteFallback(
-      s, param.requested_capacity, [&](char* p, size_t n) {
-        ABSL_CHECK_EQ(n, param.requested_capacity);
-        if (param.final_size >= param.initial_size) {
-          // Append case.
-          std::fill(p + param.initial_size, p + param.final_size, 'b');
-        } else if (param.final_size > 0) {
-          // Truncate case.
-          p[param.final_size - 1] = 'b';
-        }
-        p[param.final_size] = '\0';
-        return param.final_size;
-      });
-
-  std::string expected;
-  if (param.final_size >= param.initial_size) {
-    // Append case.
-    expected = std::string(param.initial_size, 'a') +
-               std::string(param.final_size - param.initial_size, 'b');
-  } else if (param.final_size > 0) {
-    // Truncate case.
-    expected = std::string(param.final_size - 1, 'a') + std::string("b");
-  }
-
-  EXPECT_EQ(s, expected);
-  EXPECT_EQ(s.c_str()[param.final_size], '\0');
-}
-
 #ifdef ABSL_HAVE_MEMORY_SANITIZER
 constexpr bool kMSan = true;
 #else
