@@ -534,19 +534,9 @@ bool Base64UnescapeInternal(const char* absl_nullable src, size_t slen,
   return ok;
 }
 
-constexpr unsigned HexDigitValue(unsigned char c) {
-  return (c & 0xfu) + 9u * (c >> 6);
-}
-
-constexpr bool IsHexDigit(unsigned char c) {
-  return (static_cast<unsigned char>(c - '0') < 10) |
-         (static_cast<unsigned char>((c | 0x20) - 'a') < 6);
-}
-
 char HexPairValue(const char* absl_nonnull pair) {
-  const unsigned high = HexDigitValue(static_cast<unsigned char>(pair[0]));
-  const unsigned low = HexDigitValue(static_cast<unsigned char>(pair[1]));
-  return static_cast<char>(high << 4 | low);
+  return static_cast<char>(HexDigitValue(pair[0]) << 4 |
+                           HexDigitValue(pair[1]));
 }
 
 // This is a templated function so that T can be either a char*
@@ -649,8 +639,7 @@ bool HexStringToBytes(absl::string_view hex, std::string* absl_nonnull bytes) {
       output, num_bytes, [hex](char* buf, size_t buf_size) {
         bool valid = true;
         for (size_t i = 0; i < buf_size; ++i) {
-          valid &= IsHexDigit(static_cast<unsigned char>(hex[2 * i])) &
-                   IsHexDigit(static_cast<unsigned char>(hex[2 * i + 1]));
+          valid &= IsHexDigit(hex[2 * i]) & IsHexDigit(hex[2 * i + 1]);
           buf[i] = HexPairValue(hex.data() + 2 * i);
         }
         return valid ? buf_size : size_t{0};
@@ -670,20 +659,6 @@ std::string HexStringToBytes(absl::string_view from) {
     absl::HexStringToBytesInternal<char*>(from.data(), buf, buf_size);
     return buf_size;
   });
-  return result;
-}
-
-std::string BytesToHexString(absl::string_view from) {
-  std::string result;
-  ABSL_INTERNAL_CHECK(from.size() <= std::numeric_limits<size_t>::max() / 2,
-                      "BytesToHexString() overflow");
-  StringResizeAndOverwrite(
-      result, 2 * from.size(), [from](char* buf, size_t buf_size) {
-        absl::BytesToHexStringInternal(
-            reinterpret_cast<const unsigned char*>(from.data()), buf,
-            from.size());
-        return buf_size;
-      });
   return result;
 }
 
