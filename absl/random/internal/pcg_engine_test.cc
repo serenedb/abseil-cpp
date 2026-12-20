@@ -32,12 +32,14 @@ namespace {
 
 using absl::random_internal::ExplicitSeedSeq;
 using absl::random_internal::pcg32_2018_engine;
+using absl::random_internal::pcg32_oneseq_engine;
 using absl::random_internal::pcg64_2018_engine;
 
 template <typename EngineType>
 class PCGEngineTest : public ::testing::Test {};
 
-using EngineTypes = ::testing::Types<pcg64_2018_engine, pcg32_2018_engine>;
+using EngineTypes =
+    ::testing::Types<pcg64_2018_engine, pcg32_2018_engine, pcg32_oneseq_engine>;
 
 TYPED_TEST_SUITE(PCGEngineTest, EngineTypes);
 
@@ -635,6 +637,18 @@ TEST(PCG322018EngineTest, VerifyGoldenFromDeserializedEngine) {
     EXPECT_EQ(elem, engine());
   }
 #endif
+}
+
+// ------------------------------------------------------------------
+// Stability tests for pcg32_oneseq_engine
+// ------------------------------------------------------------------
+TEST(PCG32OneseqEngineTest, VerifyGolden) {
+  pcg32_oneseq_engine engine(0);
+  pcg32_2018_engine one_step_ahead(0);
+  EXPECT_EQ(0xe823a24e, engine());
+  for (size_t i = 0; i < kNumGoldenOutputs; ++i) {
+    EXPECT_EQ(one_step_ahead(), engine());
+  }
 }
 
 }  // namespace
