@@ -42,8 +42,10 @@ namespace random_internal {
 // pcg_engine is parameterized by two types:
 //   Params, which provides the multiplier and increment values;
 //   Mix, which mixes the state into the result.
+// OutputPrevious mixes the state before each step instead of the one after it,
+// as Melissa O'Neil's engines with 64 bits of state or fewer do.
 //
-template <typename Params, typename Mix>
+template <typename Params, typename Mix, bool OutputPrevious = false>
 class pcg_engine {
   static_assert(
       std::is_same_v<typename Params::state_type, typename Mix::state_type>,
@@ -84,9 +86,16 @@ class pcg_engine {
   pcg_engine& operator=(pcg_engine&&) = default;
 
   result_type operator()() {
-    // Advance the LCG state, always using the new value to generate the output.
-    state_ = lcg(state_);
-    return Mix{}(state_);
+    if constexpr (OutputPrevious) {
+      const state_type previous = state_;
+      state_ = lcg(state_);
+      return Mix{}(previous);
+    } else {
+      // Advance the LCG state, always using the new value to generate the
+      // output.
+      state_ = lcg(state_);
+      return Mix{}(state_);
+    }
   }
 
   void seed(uint64_t seed_value = 0) {
@@ -287,10 +296,16 @@ using pcg64_2018_engine = pcg_engine<
     random_internal::pcg_xsl_rr_128_64>;
 
 // This is a 32-bit generator using 64-bits of state.
-// This is equivalent to Melissa O'Neil's pcg32_oneseq.
+// Its output sequence is Melissa O'Neil's pcg32_oneseq without the first value.
 using pcg32_2018_engine = pcg_engine<
     random_internal::pcg64_params<0x5851f42d4c957f2dull, 0x14057b7ef767814full>,
     random_internal::pcg_xsh_rr_64_32>;
+
+// This is a 32-bit generator using 64-bits of state.
+// The output sequence is equivalent to Melissa O'Neil's pcg32_oneseq.
+using pcg32_oneseq_engine = pcg_engine<
+    random_internal::pcg64_params<0x5851f42d4c957f2dull, 0x14057b7ef767814full>,
+    random_internal::pcg_xsh_rr_64_32, true>;
 
 }  // namespace random_internal
 ABSL_NAMESPACE_END
