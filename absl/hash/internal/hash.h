@@ -57,6 +57,7 @@
 #include "absl/base/port.h"
 #include "absl/container/fixed_array.h"
 #include "absl/hash/internal/weakly_mixed_integer.h"
+#include "absl/hash/stable_hash.h"
 #include "absl/meta/type_traits.h"
 #include "absl/numeric/bits.h"
 #include "absl/numeric/int128.h"
@@ -1023,6 +1024,20 @@ ABSL_ATTRIBUTE_ALWAYS_INLINE inline uint64_t CombineRawStandaloneImpl(
   return Mix(state ^ Mix(value, kMul), kMul);
 }
 
+// Chunks of PiecewiseChunkSize(), so that a fragmented absl::Cord hashes like
+// the same bytes in one piece.
+inline uint64_t CombineBytesStandaloneImpl(uint64_t state,
+                                           const unsigned char* first,
+                                           size_t size) {
+  const char* p = reinterpret_cast<const char*>(first);
+  for (; size > PiecewiseChunkSize(); size -= PiecewiseChunkSize()) {
+    state = CombineRawStandaloneImpl(
+        state, stable_hash::HashBytes(p, PiecewiseChunkSize()));
+    p += PiecewiseChunkSize();
+  }
+  return CombineRawStandaloneImpl(state, stable_hash::HashBytes(p, size));
+}
+
 // Slow dispatch path for calls to CombineContiguousImpl with a size argument
 // larger than inlined size. Has the same effect as calling
 // CombineContiguousImpl() repeatedly with the chunk stride size.
@@ -1362,7 +1377,12 @@ class MixingHashStateBase : public HashStateBase<Derived> {
   // into the hash state.
   static Derived combine_contiguous(Derived hash_state,
                                     const unsigned char* first, size_t size) {
-    return Derived(CombineContiguousImpl(hash_state.state_, first, size));
+    if constexpr (kStandalone) {
+      return Derived(
+          CombineBytesStandaloneImpl(hash_state.state_, first, size));
+    } else {
+      return Derived(CombineContiguousImpl(hash_state.state_, first, size));
+    }
   }
   using MixingHashStateBase::HashStateBase::combine_contiguous;
 
@@ -1452,7 +1472,6 @@ class ABSL_DLL MixingHashState
 
  private:
   friend class MixingHashStateBase<MixingHashState, false>;
-  friend class StandaloneMixingHashState;
 
   // For use in Seed().
   static const void* const kSeed;
@@ -1493,7 +1512,8 @@ class ABSL_DLL MixingHashState
 // Hash state used by standalone absl::Hash and absl::HashOf calls outside
 // SwissTable. Leaves MixingHashState::hash_with_seed untouched for table
 // lookups while giving standalone hashing non-linear per-step mixing and
-// independence from table hashes.
+// independence from table hashes. Its values are the same in every process,
+// build and on every supported CPU.
 class StandaloneMixingHashState
     : public MixingHashStateBase<StandaloneMixingHashState,
                                  /*kStandalone=*/true> {
@@ -1503,13 +1523,15 @@ class StandaloneMixingHashState
 
   template <typename T>
   static size_t hash(const T& value) {
-    return HashWithSeedImpl(value, MixingHashState::Seed());
+    return HashWithSeedImpl(value, kInitialState);
   }
 
  private:
   friend class MixingHashStateBase<StandaloneMixingHashState, true>;
 
-  StandaloneMixingHashState() : state_(MixingHashState::Seed()) {}
+  static constexpr uint64_t kInitialState = 0x13198a2e03707344;
+
+  StandaloneMixingHashState() : state_(kInitialState) {}
   StandaloneMixingHashState(const StandaloneMixingHashState&) = default;
   explicit StandaloneMixingHashState(uint64_t state) : state_(state) {}
 

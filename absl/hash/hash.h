@@ -38,14 +38,10 @@
 // framework by simply combining its state with the state of known, hashable
 // types. Hashing of that combined state is separately done by `absl::Hash`.
 //
-// One should assume that a hash algorithm is chosen randomly at the start of
-// each process.  E.g., `absl::Hash<int>{}(9)` in one process and
-// `absl::Hash<int>{}(9)` in another process are likely to differ.
-//
-// `absl::Hash` may also produce different values from different dynamically
-// loaded libraries. For this reason, `absl::Hash` values must never cross
-// boundaries in dynamically loaded libraries (including when used in types like
-// hash containers.)
+// In this fork `absl::Hash` and `absl::HashOf` return the same value in every
+// process, build and on every supported CPU, as long as the type combines only
+// its contents, never an address. The hash tables mix in their own seed, so
+// their iteration order still varies.
 //
 // `absl::Hash` is intended to strongly mix input bits with a target of passing
 // an [Avalanche Test](https://en.wikipedia.org/wiki/Avalanche_effect).

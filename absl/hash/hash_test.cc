@@ -1729,4 +1729,48 @@ TEST(StableHashTest, WordsChainGroupsOfEight) {
   }
 }
 
+struct UnorderedChildren {
+  int kind;
+  const uint64_t* begin;
+  const uint64_t* end;
+
+  template <typename H>
+  friend H AbslHashValue(H state, const UnorderedChildren& value) {
+    return H::combine_unordered(H::combine(std::move(state), value.kind),
+                                value.begin, value.end);
+  }
+};
+
+TEST(HashTest, StandaloneHashesArePinned) {
+  constexpr uint32_t kLongest = 4100;
+  std::vector<char> bytes(kLongest + 64);
+  for (size_t i = 0; i < bytes.size(); ++i) {
+    bytes[i] = static_cast<char>(i * 131 + i / 256 + 7);
+  }
+  uint64_t digest = 0;
+  const auto add = [&](uint64_t hash) { digest = digest * 31 + hash; };
+  for (uint32_t size = 0; size <= kLongest; ++size) {
+    const std::string_view view(bytes.data() + size % 61, size);
+    add(absl::Hash<std::string_view>{}(view));
+    add(absl::HashOf(view, size, static_cast<double>(size) / 3, size % 2 == 0));
+  }
+  for (uint64_t i = 0; i < 1000; ++i) {
+    const uint64_t value = i * 0x123456789abcdef;
+    if (i != value) {
+      EXPECT_NE(absl::HashOf(i, value), absl::HashOf(value, i)) << i;
+    }
+    const uint64_t children[] = {value, i, value ^ 5};
+    const uint64_t swapped[] = {value ^ 5, value, i};
+    const uint64_t unordered = absl::HashOf(
+        UnorderedChildren{3, std::begin(children), std::end(children)});
+    EXPECT_EQ(unordered, absl::HashOf(UnorderedChildren{
+                             3, std::begin(swapped), std::end(swapped)}));
+    add(unordered);
+    add(absl::HashOf(static_cast<uint8_t>(i), static_cast<int16_t>(value),
+                     static_cast<int32_t>(value), value));
+    add(absl::Hash<std::tuple<int, uint64_t>>{}({static_cast<int>(i), value}));
+  }
+  EXPECT_EQ(digest, uint64_t{0x310d5f3724291d18});
+}
+
 }  // namespace
