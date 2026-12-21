@@ -19,6 +19,7 @@ absl_cc_library(
     hash
   HDRS
     "hash.h"
+    "stable_hash.h"
   SRCS
     "internal/hash.cc"
     "internal/hash.h"

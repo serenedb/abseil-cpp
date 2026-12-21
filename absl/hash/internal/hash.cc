@@ -27,6 +27,7 @@
 #include "absl/base/optimization.h"
 #include "absl/base/prefetch.h"
 #include "absl/hash/internal/city.h"
+#include "absl/hash/stable_hash.h"
 
 #ifdef ABSL_AES_INTERNAL_HAVE_X86_SIMD
 #error ABSL_AES_INTERNAL_HAVE_X86_SIMD cannot be directly set
@@ -572,5 +573,13 @@ uint64_t CaseInsensitiveHash64(const char* data, size_t len) {
 ABSL_CONST_INIT const void* const MixingHashState::kSeed = &kSeed;
 
 }  // namespace hash_internal
+
+namespace stable_hash {
+
+uint64_t HashOver128(const char* p, size_t size) {
+  return size <= 512 ? HashStripes<4>(p, size) : HashStripes<8>(p, size);
+}
+
+}  // namespace stable_hash
 ABSL_NAMESPACE_END
 }  // namespace absl

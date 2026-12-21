@@ -41,7 +41,10 @@ cc_library(
         "internal/hash.cc",
         "internal/hash.h",
     ],
-    hdrs = ["hash.h"],
+    hdrs = [
+        "hash.h",
+        "stable_hash.h",
+    ],
     copts = ABSL_DEFAULT_COPTS,
     linkopts = ABSL_DEFAULT_LINKOPTS,
     visibility = ["//visibility:public"],

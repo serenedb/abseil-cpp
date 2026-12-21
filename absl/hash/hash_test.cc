@@ -49,6 +49,7 @@
 #include "absl/hash/hash_testing.h"
 #include "absl/hash/internal/hash_test.h"
 #include "absl/hash/internal/spy_hash_state.h"
+#include "absl/hash/stable_hash.h"
 #include "absl/numeric/bits.h"
 #include "absl/strings/cord.h"
 #include "absl/strings/cord_test_helpers.h"
@@ -1679,6 +1680,52 @@ TEST(HashTest, CaseInsensitiveHash64IgnoresAsciiCase) {
       EXPECT_NE(hash, absl::hash_internal::CaseInsensitiveHash64(
                           changed.data(), changed.size()));
     }
+  }
+}
+
+TEST(StableHashTest, BytesHashToPinnedValues) {
+  constexpr uint32_t kLongest = 1300;
+  char bytes[kLongest + 64];
+  for (size_t i = 0; i < sizeof(bytes); ++i) {
+    bytes[i] = static_cast<char>(i * 131 + i / 256 + 7);
+  }
+  uint64_t digest = 0;
+  for (uint32_t size = 0; size <= kLongest; ++size) {
+    for (uint32_t at = 0; at < 64; at += 7) {
+      digest = digest * 31 + absl::stable_hash::HashBytes(bytes + at, size);
+    }
+  }
+  EXPECT_EQ(digest, uint64_t{0xcabb6b846e602f97});
+}
+
+TEST(StableHashTest, ShortBytesHashAsTheirInlineImage) {
+  const char bytes[] = "abcdefghijkl";
+  for (uint32_t size = 0; size <= absl::stable_hash::kInlineBytes; ++size) {
+    char image[16] = {};
+    std::memcpy(image, &size, sizeof(size));
+    std::memcpy(image + sizeof(size), bytes, size);
+    EXPECT_EQ(absl::stable_hash::HashBytes(bytes, size),
+              absl::stable_hash::HashBlock<absl::stable_hash::kInlineKey>(
+                  absl::stable_hash::LoadBlock(image)))
+        << size;
+  }
+}
+
+TEST(StableHashTest, WordsChainGroupsOfEight) {
+  uint64_t words[20];
+  for (size_t i = 0; i < 20; ++i) {
+    words[i] = i * 0x123456789abcdef;
+  }
+  const auto hash = [&](size_t count) {
+    return absl::stable_hash::HashWords(count,
+                                        [&](size_t i) { return words[i]; });
+  };
+  const uint64_t first = hash(8);
+  const uint64_t chained = absl::stable_hash::HashWords(
+      3, [&](size_t i) { return i == 0 ? first : words[7 + i]; });
+  EXPECT_EQ(hash(10), chained);
+  for (size_t count = 2; count < 20; ++count) {
+    EXPECT_NE(hash(count), hash(count + 1)) << count;
   }
 }
 
