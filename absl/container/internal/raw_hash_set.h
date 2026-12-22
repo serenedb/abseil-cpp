@@ -4548,7 +4548,9 @@ class raw_hash_set : public raw_hash_set_base {
       absl::type_identity_t<K> key) {
     static_assert(std::is_same_v<K, KeyParam<K>>);
     AssertOnFind<K>(key);
-    if (is_small()) return find_or_prepare_insert_small<K>(key);
+    if (ABSL_PREDICT_FALSE(is_small())) {
+      return find_or_prepare_insert_small<K>(key);
+    }
     auto res = find_or_prepare_insert_large<FindLargeKey<K>>(key);
     ABSL_ASSUME(res.first != nullptr);
     return res;
