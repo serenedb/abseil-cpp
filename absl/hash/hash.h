@@ -82,10 +82,12 @@
 #include <type_traits>
 #include <utility>
 
+#include "absl/base/attributes.h"
 #include "absl/base/config.h"
 #include "absl/functional/function_ref.h"
 #include "absl/hash/internal/hash.h"
 #include "absl/hash/internal/weakly_mixed_integer.h"
+#include "absl/hash/stable_hash.h"
 #include "absl/meta/type_traits.h"
 
 namespace absl {
@@ -363,6 +365,19 @@ template <int&... ExplicitArgumentBarrier, typename... Types>
 size_t HashOf(const Types&... values) {
   auto tuple = std::tie(values...);
   return absl::Hash<decltype(tuple)>{}(tuple);
+}
+
+// TableHash
+//
+// absl::TableHash() hashes a value as the hash tables do, with a fixed seed. It
+// is for a hand-written table that hashes one key and probes at once, and for a
+// key that keeps its hash. Such a lookup waits for the hash, and this one is
+// ready sooner than HashOf(). Its values differ between CPUs, so they must stay
+// within the process.
+template <typename T>
+ABSL_ATTRIBUTE_ALWAYS_INLINE inline size_t TableHash(const T& value) {
+  return absl::hash_internal::HashWithSeed().hash(absl::Hash<T>{}, value,
+                                                  stable_hash::kKeys[0]);
 }
 
 // HashState

@@ -1773,4 +1773,20 @@ TEST(HashTest, StandaloneHashesArePinned) {
   EXPECT_EQ(digest, uint64_t{0x310d5f3724291d18});
 }
 
+TEST(HashTest, TableHashFollowsEquality) {
+  absl::flat_hash_set<size_t> hashes;
+  for (size_t size = 0; size < 200; ++size) {
+    const std::string text(size, 'x');
+    EXPECT_EQ(absl::TableHash(text), absl::TableHash(std::string_view(text)));
+    hashes.insert(absl::TableHash(text));
+  }
+  EXPECT_EQ(hashes.size(), 200);
+  for (uint64_t i = 0; i < 1000; ++i) {
+    hashes.insert(absl::TableHash(i));
+  }
+  EXPECT_EQ(hashes.size(), 1200);
+  EXPECT_EQ(absl::TableHash(MyString("key")), absl::TableHash(MyString("key")));
+  EXPECT_NE(absl::TableHash(MyString("key")), absl::TableHash(MyString("kez")));
+}
+
 }  // namespace
