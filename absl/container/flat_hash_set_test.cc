@@ -377,22 +377,23 @@ TEST(FlatHashSet, IsDefaultHash) {
   EXPECT_EQ((HashtableDebugAccess<flat_hash_set<size_t, Hash>>::kIsAbslHash),
             false);
 
-  EXPECT_EQ((GetTypeErasedApplyToSlotFn<StringHash, std::string, true>()),
+  EXPECT_EQ((GetTypeErasedApplyToSlotFn<StringHash, std::string, true, 0>()),
             (GetTypeErasedApplyToSlotFn<absl::Hash<std::string>, std::string,
-                                        true>()));
-  EXPECT_EQ((GetTypeErasedApplyToSlotFn<StringHash, std::string, true>()),
+                                        true, 0>()));
+  EXPECT_EQ((GetTypeErasedApplyToSlotFn<StringHash, std::string, true, 0>()),
             (GetTypeErasedApplyToSlotFn<
                 absl::TransparentHash<std::string, std::string_view>,
-                std::string, true>()));
-  EXPECT_EQ((GetTypeErasedApplyToSlotFn<StringHash, std::string_view, true>()),
-            (GetTypeErasedApplyToSlotFn<absl::Hash<std::string_view>,
-                                        std::string_view, true>()));
+                std::string, true, 0>()));
+  EXPECT_EQ(
+      (GetTypeErasedApplyToSlotFn<StringHash, std::string_view, true, 0>()),
+      (GetTypeErasedApplyToSlotFn<absl::Hash<std::string_view>,
+                                  std::string_view, true, 0>()));
   EXPECT_EQ((GetTypeErasedApplyToSlotFn<BasicStringHash<wchar_t>, std::wstring,
-                                        true>()),
+                                        true, 0>()),
             (GetTypeErasedApplyToSlotFn<absl::Hash<std::wstring>, std::wstring,
-                                        true>()));
-  EXPECT_EQ((GetTypeErasedApplyToSlotFn<HashEq<int*>::Hash, int*, true>()),
-            (GetTypeErasedApplyToSlotFn<absl::Hash<int*>, int*, true>()));
+                                        true, 0>()));
+  EXPECT_EQ((GetTypeErasedApplyToSlotFn<HashEq<int*>::Hash, int*, true, 0>()),
+            (GetTypeErasedApplyToSlotFn<absl::Hash<int*>, int*, true, 0>()));
 }
 
 // Small trivially copyable key with padding bytes between `a` and `b`.

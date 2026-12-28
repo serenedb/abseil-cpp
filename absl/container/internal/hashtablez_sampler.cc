@@ -61,6 +61,13 @@ void TriggerHashtablezConfigListener() {
   if (listener != nullptr) listener();
 }
 
+// Sampled SOO tables allocate a `NextCapacity(soo_capacity)` (3-slot) backing
+// array on the heap to store `HashtablezInfoHandle`, while reporting
+// `capacity == soo_capacity` until grown or reserved past `soo_capacity`.
+constexpr size_t SampledSooAllocatedCapacity(size_t soo_capacity) {
+  return 2 * soo_capacity + 1;
+}
+
 // Returns true when `info` represents a sampled SOO table that is still
 // reporting `soo_capacity`. `PrepareForSampling` initializes `capacity` to 0,
 // and the initial `RecordStorageChangedSlow` call clamps the 3-slot heap
@@ -73,8 +80,8 @@ bool IsReportingSooCapacity(const HashtablezInfo* info) {
 // Transitions `info` from reporting `soo_capacity` to reporting its actual
 // 3-slot heap capacity and records the logical SOO-to-heap growth rehash.
 void LeaveSooCapacity(HashtablezInfo* info) {
-  ABSL_ASSERT(info->soo_capacity == HashtableSooCapacity());
-  info->capacity.store(kInitialAllocatedCapacity, std::memory_order_relaxed);
+  info->capacity.store(SampledSooAllocatedCapacity(info->soo_capacity),
+                       std::memory_order_relaxed);
   RecordRehashSlow(info, /*total_probe_length=*/0);
 }
 
@@ -247,7 +254,7 @@ void RecordClearedReservationSlow(HashtablezInfo* info) {
 void RecordStorageChangedSlow(HashtablezInfo* info, size_t size,
                               size_t capacity) {
   if (info->soo_capacity > 0 && size <= info->soo_capacity &&
-      capacity == kInitialAllocatedCapacity &&
+      capacity == SampledSooAllocatedCapacity(info->soo_capacity) &&
       info->capacity.load(std::memory_order_relaxed) <= info->soo_capacity) {
     capacity = info->soo_capacity;
   }

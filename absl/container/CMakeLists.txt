@@ -820,6 +820,7 @@ absl_cc_library(
     ${ABSL_DEFAULT_COPTS}
   DEPS
     absl::base
+    absl::bits
     absl::common_policy_traits
     absl::config
     absl::container_common
@@ -834,7 +835,6 @@ absl_cc_library(
     absl::hashtable_control_bytes
     absl::hashtable_debug_hooks
     absl::hashtablez_sampler
-    absl::int128
     absl::iterator_traits_internal
     absl::memory
     absl::meta
@@ -855,7 +855,6 @@ absl_cc_test(
     ${ABSL_TEST_COPTS}
   DEPS
     absl::base
-    absl::bits
     absl::check
     absl::config
     absl::container_memory
@@ -883,6 +882,32 @@ absl_cc_test(
     GTest::gmock_main
   SHARD_COUNT
     4
+)
+
+# Internal-only target, do not depend on directly.
+absl_cc_library(
+  NAME
+    raw_hash_set_resize_impl
+  HDRS
+    "internal/raw_hash_set_resize_impl.h"
+  COPTS
+    ${ABSL_DEFAULT_COPTS}
+  DEPS
+    absl::config
+  PUBLIC
+)
+
+absl_cc_test(
+  NAME
+    raw_hash_set_resize_impl_test
+  SRCS
+    "internal/raw_hash_set_resize_impl_test.cc"
+  COPTS
+    ${ABSL_TEST_COPTS}
+  DEPS
+    absl::config
+    absl::raw_hash_set_resize_impl
+    GTest::gmock_main
 )
 
 absl_cc_test(
