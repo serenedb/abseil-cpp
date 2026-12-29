@@ -276,7 +276,9 @@ class HashStateBase {
   // perform internal optimizations).  If you need this guarantee, use the
   // for-loop instead.
   template <typename T>
-  static H combine_contiguous(H state, const T* data, size_t size);
+  ABSL_ATTRIBUTE_ALWAYS_INLINE static H combine_contiguous(H state,
+                                                           const T* data,
+                                                           size_t size);
 
   template <typename I>
   static H combine_unordered(H state, I begin, I end);
@@ -401,10 +403,16 @@ H hash_bytes(H hash_state, const T& value) {
 template <typename H, typename B>
 ABSL_ATTRIBUTE_ALWAYS_INLINE inline std::enable_if_t<std::is_same_v<B, bool>, H>
 AbslHashValue(H hash_state, B value) {
-  // We use ~size_t{} instead of 1 so that all bits are different between
-  // true/false instead of only 1.
-  return H::combine(std::move(hash_state),
-                    static_cast<size_t>(value ? ~size_t{} : 0));
+  return H::combine(std::move(hash_state), static_cast<unsigned char>(value));
+}
+
+// Both zeros are equal, and so are all NaNs for a key whose equality holds
+// between them: each group hashes as one of its values.
+template <typename Float>
+ABSL_ATTRIBUTE_ALWAYS_INLINE inline Float OneZeroAndNaN(Float value) {
+  return value == 0       ? Float{0}
+         : value != value ? std::numeric_limits<Float>::quiet_NaN()
+                          : value;
 }
 
 // AbslHashValue() for hashing floating-point values
@@ -412,8 +420,7 @@ template <typename H, typename Float>
 std::enable_if_t<std::is_same_v<Float, float> || std::is_same_v<Float, double>,
                  H>
 AbslHashValue(H hash_state, Float value) {
-  return hash_internal::hash_bytes(std::move(hash_state),
-                                   value == 0 ? 0 : value);
+  return hash_internal::hash_bytes(std::move(hash_state), OneZeroAndNaN(value));
 }
 
 // Long double has the property that it might have extra unused bytes in it.
@@ -575,7 +582,8 @@ H AbslHashValue(H hash_state, const std::shared_ptr<T>& ptr) {
 // where the traits' `eq()` member isn't equivalent to `==` on the underlying
 // character type.
 template <typename H>
-H AbslHashValue(H hash_state, std::string_view str) {
+ABSL_ATTRIBUTE_ALWAYS_INLINE inline H AbslHashValue(H hash_state,
+                                                    std::string_view str) {
   return H::combine_contiguous(std::move(hash_state), str.data(), str.size());
 }
 
@@ -1280,6 +1288,14 @@ class ABSL_DLL MixingHashState : public HashStateBase<MixingHashState> {
         CombineContiguousImpl(hash_state.state_, first, size));
   }
   using MixingHashState::HashStateBase::combine_contiguous;
+
+  // For a string type that holds up to 12 bytes itself: takes the 16 bytes of
+  // such a string, its size in the first four, then its bytes, then zeros. A
+  // state that has no such function takes the string as it takes others.
+  static MixingHashState combine_inline_string(MixingHashState hash_state,
+                                               const unsigned char* text) {
+    return combine_contiguous(std::move(hash_state), text, 16);
+  }
 
   template <typename T>
   static size_t hash(const T& value) {

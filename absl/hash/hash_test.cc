@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <bitset>
 #include <cstddef>
 #include <cstdint>
@@ -48,6 +49,7 @@
 #include "absl/hash/hash_testing.h"
 #include "absl/hash/internal/hash_test.h"
 #include "absl/hash/internal/spy_hash_state.h"
+#include "absl/hash/stable_hash.h"
 #include "absl/numeric/bits.h"
 #include "absl/strings/cord.h"
 #include "absl/strings/cord_test_helpers.h"
@@ -1568,6 +1570,192 @@ TEST(HashTest, IncompleteRecursiveTypeInFlatHashSet) {
   RecursiveHashableType root;
   root.children.emplace();
   EXPECT_EQ(absl::HashOf(root), absl::HashOf(root));
+}
+
+TEST(StableHashTest, BytesHashToPinnedValues) {
+  constexpr uint32_t kLongest = 1300;
+  char bytes[kLongest + 64];
+  for (size_t i = 0; i < sizeof(bytes); ++i) {
+    bytes[i] = static_cast<char>(i * 131 + i / 256 + 7);
+  }
+  uint64_t digest = 0;
+  for (uint32_t size = 0; size <= kLongest; ++size) {
+    for (uint32_t at = 0; at < 64; at += 7) {
+      digest = digest * 31 + absl::stable_hash::HashBytes(bytes + at, size);
+    }
+  }
+  EXPECT_EQ(digest, uint64_t{0xcabb6b846e602f97});
+}
+
+// A string type that holds up to 12 bytes itself.
+struct InlineString {
+  unsigned char text[16];
+
+  template <typename H>
+  friend H AbslHashValue(H state, const InlineString& value) {
+    return H::combine_inline_string(std::move(state), value.text);
+  }
+};
+
+TEST(StableHashTest, InlineStringsHashAsTheirBytes) {
+  const char bytes[] = "abcdefghijkl";
+  for (uint32_t size = 0; size <= absl::stable_hash::kInlineBytes; ++size) {
+    InlineString value = {};
+    std::memcpy(value.text, &size, sizeof(size));
+    std::memcpy(value.text + sizeof(size), bytes, size);
+    const auto hash = absl::StableHash(std::string_view(bytes, size));
+    EXPECT_EQ(absl::StableHash(value), hash) << size;
+    EXPECT_EQ(absl::stable_hash::HashInline(
+                  absl::stable_hash::LoadBlock(value.text)),
+              hash)
+        << size;
+    EXPECT_NE(absl::stable_hash::HashBytes(
+                  reinterpret_cast<const char*>(value.text), 16),
+              hash)
+        << size;
+  }
+}
+
+TEST(StableHashTest, ZerosOfEveryLengthDiffer) {
+  const std::string zeros(5000, '\0');
+  absl::flat_hash_set<uint64_t> hashes;
+  for (size_t size = 0; size <= zeros.size(); ++size) {
+    EXPECT_TRUE(hashes.insert(absl::stable_hash::HashBytes(zeros.data(), size))
+                    .second)
+        << size;
+  }
+}
+
+TEST(StableHashTest, NumbersAreTheirOwnBits) {
+  using absl::stable_hash::WordOf;
+  EXPECT_EQ(WordOf(int8_t{-1}), 0xff);
+  EXPECT_EQ(WordOf(int32_t{-1}), 0xffffffff);
+  EXPECT_EQ(WordOf(int64_t{-1}), ~uint64_t{0});
+  EXPECT_EQ(WordOf(true), 1);
+  EXPECT_EQ(WordOf(1.5f), std::bit_cast<uint32_t>(1.5f));
+  EXPECT_EQ(WordOf(-0.0), 0);
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_EQ(WordOf(nan), std::bit_cast<uint64_t>(nan));
+  EXPECT_EQ(WordOf(-nan), WordOf(nan));
+  EXPECT_EQ(WordOf(std::numeric_limits<double>::signaling_NaN()), WordOf(nan));
+}
+
+TEST(StableHashTest, WordsChainGroupsOfEight) {
+  uint64_t words[20];
+  for (size_t i = 0; i < 20; ++i) {
+    words[i] = i * 0x123456789abcdef;
+  }
+  const auto hash = [&](size_t count) {
+    return absl::stable_hash::HashWords(count,
+                                        [&](size_t i) { return words[i]; });
+  };
+  const uint64_t first = hash(8);
+  const uint64_t chained = absl::stable_hash::HashWords(
+      3, [&](size_t i) { return i == 0 ? first : words[7 + i]; });
+  EXPECT_EQ(hash(10), chained);
+  for (size_t count = 2; count < 20; ++count) {
+    EXPECT_NE(hash(count), hash(count + 1)) << count;
+  }
+}
+
+TEST(StableHashTest, WordsHashTheSameOneAtATime) {
+  uint64_t words[20];
+  for (size_t i = 0; i < 20; ++i) {
+    words[i] = i * 0x123456789abcdef + 1;
+  }
+  absl::stable_hash::Words added;
+  EXPECT_EQ(added.Hash(), absl::stable_hash::HashBytes("", 0));
+  added.AddHash(words[0]);
+  EXPECT_EQ(added.Hash(), words[0]);
+  added = {};
+  added.Add(words[0]);
+  EXPECT_EQ(added.Hash(), absl::stable_hash::HashWord(words[0]));
+  for (size_t count = 2; count <= 20; ++count) {
+    if (count % 3 == 0) {
+      added.AddHash(words[count - 1]);
+    } else {
+      added.Add(words[count - 1]);
+    }
+    EXPECT_EQ(added.Hash(), absl::stable_hash::HashWords(
+                                count, [&](size_t i) { return words[i]; }))
+        << count;
+  }
+}
+
+struct UnorderedChildren {
+  int kind;
+  const uint64_t* begin;
+  const uint64_t* end;
+
+  template <typename H>
+  friend H AbslHashValue(H state, const UnorderedChildren& value) {
+    return H::combine_unordered(H::combine(std::move(state), value.kind),
+                                value.begin, value.end);
+  }
+};
+
+TEST(StableHashTest, ValuesHashAsTheirWords) {
+  using absl::stable_hash::HashBytes;
+  using absl::stable_hash::HashWord;
+  using absl::stable_hash::WordOf;
+  EXPECT_EQ(absl::StableHash(uint64_t{7}), HashWord(7));
+  EXPECT_EQ(absl::StableHash(int8_t{-1}), HashWord(WordOf(int8_t{-1})));
+  EXPECT_EQ(absl::StableHash(true), HashWord(WordOf(true)));
+  EXPECT_EQ(absl::StableHash(-0.0), HashWord(WordOf(-0.0)));
+  EXPECT_EQ(absl::StableHash(1.5f), HashWord(WordOf(1.5f)));
+  const std::string_view text = "a text that is longer than a word";
+  const uint64_t hash = HashBytes(text.data(), text.size());
+  EXPECT_EQ(absl::StableHash(text), hash);
+  EXPECT_EQ(absl::StableHash(std::string(text)), hash);
+  const uint64_t words[] = {7, hash, 0xff};
+  EXPECT_EQ(
+      absl::StableHash(uint64_t{7}, text, int8_t{-1}),
+      absl::stable_hash::HashWords(3, [&](size_t i) { return words[i]; }));
+}
+
+TEST(StableHashTest, ValuesHashTheSameOneAtATime) {
+  const std::string text = "a text that is longer than a word";
+  absl::StableHasher hasher;
+  EXPECT_EQ(hasher.Hash(), absl::StableHash());
+  hasher.Add(text);
+  EXPECT_EQ(hasher.Hash(), absl::StableHash(text));
+  hasher.Add(true, 1.5);
+  hasher.Add(uint64_t{7});
+  EXPECT_EQ(hasher.Hash(), absl::StableHash(text, true, 1.5, uint64_t{7}));
+}
+
+TEST(StableHashTest, ValuesHashToPinnedValues) {
+  constexpr uint32_t kLongest = 4100;
+  std::vector<char> bytes(kLongest + 64);
+  for (size_t i = 0; i < bytes.size(); ++i) {
+    bytes[i] = static_cast<char>(i * 131 + i / 256 + 7);
+  }
+  uint64_t digest = 0;
+  const auto add = [&](uint64_t hash) { digest = digest * 31 + hash; };
+  for (uint32_t size = 0; size <= kLongest; ++size) {
+    const std::string_view view(bytes.data() + size % 61, size);
+    add(absl::StableHash(view));
+    add(absl::StableHash(view, size, static_cast<double>(size) / 3,
+                         size % 2 == 0));
+  }
+  for (uint64_t i = 0; i < 1000; ++i) {
+    const uint64_t value = i * 0x123456789abcdef;
+    if (i != value) {
+      EXPECT_NE(absl::StableHash(i, value), absl::StableHash(value, i)) << i;
+    }
+    const uint64_t children[] = {value, i, value ^ 5};
+    const uint64_t swapped[] = {value ^ 5, value, i};
+    const uint64_t unordered = absl::StableHash(
+        UnorderedChildren{3, std::begin(children), std::end(children)});
+    EXPECT_EQ(unordered, absl::StableHash(UnorderedChildren{
+                             3, std::begin(swapped), std::end(swapped)}));
+    add(unordered);
+    add(absl::StableHash(static_cast<uint8_t>(i), static_cast<int16_t>(value),
+                         static_cast<int32_t>(value), value));
+    add(absl::StableHash(
+        std::tuple<int, uint64_t>{static_cast<int>(i), value}));
+  }
+  EXPECT_EQ(digest, uint64_t{0xa75f559a1536584a});
 }
 
 }  // namespace

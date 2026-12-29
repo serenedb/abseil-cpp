@@ -172,6 +172,7 @@ set(ABSL_INTERNAL_DLL_FILES
   "hash/internal/hash.cc"
   "hash/internal/hash.h"
   "hash/internal/weakly_mixed_integer.h"
+  "hash/stable_hash.h"
   "log/absl_check.h"
   "log/absl_log.h"
   "log/absl_vlog_is_on.h"
