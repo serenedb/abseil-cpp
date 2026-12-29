@@ -443,10 +443,10 @@ TEST(LowLevelHashTest, VerifyGolden) {
       0x724110fb509e4376, 0xebe74b016b5cfb88, 0x3b0fe11dcf175fc9,
       0x20b737b9c0490538, 0x0db21c429b45fd17, 0x1eda7e7ad5243cc7,
       0x5b994a0ad6efb144, 0x71322097e51082cb, 0x5db5be33f91e0132,
-      0x5a9a66174f9d3958, 0x7c36745f70e2820d, 0x5eff8b58682878ac,
-      0x54e61ef02992f100, 0x95dc14764549a45a, 0x700ede5ab4c937ad,
-      0xd7713df91f0ee8a2, 0xb810905b158b2c94, 0x5a82447cb1dd4aa8,
-      0xecfb2e637d476b50,
+      0x5a9a66174f9d3958, 0x683bd1c37f19f588, 0x628f1e7dc3df109a,
+      0xf5b593954c67510a, 0x427205e6aadeda4e, 0xc59652b9853ffe66,
+      0xf360b7fdb51c0115, 0xef7424fe798c2c97, 0x337da65630cbc505,
+      0x45b8cee099e95c81,
   };
 #elif (defined(ABSL_INTERNAL_HAVE_ARM_NEON) && defined(__ARM_FEATURE_CRYPTO))
   constexpr uint64_t kGolden[kNumGoldenOutputs] = {
@@ -483,10 +483,10 @@ TEST(LowLevelHashTest, VerifyGolden) {
       0xca112c7825f3944b, 0x584cb5ddba130be2, 0xb7ced01f7140dff6,
       0xc10dcbb4e77168e6, 0xb5ea4360351ebaef, 0x7aecdc439abc1674,
       0x01a854952dc7f1e6, 0x9ed69609d2fa4d0e, 0xec35767879254472,
-      0xd1773d876a705742, 0x047ea4d7f293e9ef, 0x4af51d78b4727c29,
-      0x05ad2db8fcfcb8a1, 0xa443abb8d50f3d97, 0x98c444f3a97f6db4,
-      0xd3a57a466ea37bf1, 0x0418acab06779206, 0xd5e304cb708562f0,
-      0xcc63db86d91fe00c,
+      0xd1773d876a705742, 0x683bd1c37f19f588, 0xd330d418c6e5cec4,
+      0x27d237ff74a56be3, 0x7c7f2a7519cf16e5, 0xe9761d2c467176c6,
+      0xe8972e9b878d1e4d, 0xef7424fe798c2c97, 0xc9a67b4c607851dd,
+      0x28a1e099117f1210,
   };
 #else
   constexpr uint64_t kGolden[kNumGoldenOutputs] = {

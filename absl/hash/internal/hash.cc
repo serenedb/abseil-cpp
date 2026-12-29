@@ -475,12 +475,27 @@ ABSL_ATTRIBUTE_ALWAYS_INLINE inline uint64_t HashBlock(
   }
 }
 
+// Hashes PiecewiseChunkSize() bytes.
+template <int kSizeofSizeT, bool CaseInsensitive>
+ABSL_ATTRIBUTE_ALWAYS_INLINE inline uint64_t HashChunk(
+    uint64_t state, const unsigned char* chunk) {
+  if constexpr (kSizeofSizeT == 8 && !CaseInsensitive) {
+    // The state joins at the end, so no chunk waits for the one before it.
+    return Mix(state ^ stable_hash::HashOver128(
+                           reinterpret_cast<const char*>(chunk),
+                           PiecewiseChunkSize()),
+               kMul);
+  } else {
+    return HashBlock<kSizeofSizeT, CaseInsensitive>(state, chunk,
+                                                    PiecewiseChunkSize());
+  }
+}
+
 template <int kSizeofSizeT, bool CaseInsensitive = false>
 ABSL_INTERNAL_PRESERVE_MOST ABSL_ATTRIBUTE_NOINLINE uint64_t
 SplitAndCombine(uint64_t state, const unsigned char* first, size_t len) {
   while (len >= PiecewiseChunkSize()) {
-    state = HashBlock<kSizeofSizeT, CaseInsensitive>(state, first,
-                                                     PiecewiseChunkSize());
+    state = HashChunk<kSizeofSizeT, CaseInsensitive>(state, first);
     len -= PiecewiseChunkSize();
     first += PiecewiseChunkSize();
   }
@@ -504,7 +519,7 @@ CombineLargeContiguousImplOn64BitWithPrefetch(uint64_t state,
                                               const unsigned char* first,
                                               size_t len) {
   assert(len > kPrefetchBytes);
-  if (ABSL_PREDICT_FALSE(len > PiecewiseChunkSize())) {
+  if (ABSL_PREDICT_FALSE(len >= PiecewiseChunkSize())) {
     ABSL_INTERNAL_MUSTTAIL return SplitAndCombine<8, CaseInsensitive>(
         state, first, len);
   }
