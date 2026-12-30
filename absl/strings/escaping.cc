@@ -993,45 +993,10 @@ bool Base64UnescapeInternal(const char* absl_nullable src, size_t slen,
   return ok;
 }
 
-/* clang-format off */
-constexpr std::array<uint8_t, 256> kHexValueLenient = {
-    0,  0,  0,  0,  0,  0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0,  0,  0,  0,  0,  0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0,  0,  0,  0,  0,  0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0,  1,  2,  3,  4,  5,  6, 7, 8, 9, 0, 0, 0, 0, 0, 0,  // '0'..'9'
-    0, 10, 11, 12, 13, 14, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0,  // 'A'..'F'
-    0,  0,  0,  0,  0,  0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 10, 11, 12, 13, 14, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0,  // 'a'..'f'
-    0,  0,  0,  0,  0,  0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0,  0,  0,  0,  0,  0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0,  0,  0,  0,  0,  0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0,  0,  0,  0,  0,  0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0,  0,  0,  0,  0,  0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0,  0,  0,  0,  0,  0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0,  0,  0,  0,  0,  0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0,  0,  0,  0,  0,  0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0,  0,  0,  0,  0,  0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-};
-
-constexpr std::array<int8_t, 256> kHexValueStrict = {
-    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-     0,  1,  2,  3,  4,  5,  6,  7,  8,  9, -1, -1, -1, -1, -1, -1,  // '0'..'9'
-    -1, 10, 11, 12, 13, 14, 15, -1, -1, -1, -1, -1, -1, -1, -1, -1,  // 'A'..'F'
-    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-    -1, 10, 11, 12, 13, 14, 15, -1, -1, -1, -1, -1, -1, -1, -1, -1,  // 'a'..'f'
-    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-};
-/* clang-format on */
+char HexPairValue(const char* absl_nonnull pair) {
+  return static_cast<char>(HexDigitValue(pair[0]) << 4 |
+                           HexDigitValue(pair[1]));
+}
 
 // This is a templated function so that T can be either a char*
 // or a string.  This works because we use the [] operator to access
@@ -1040,16 +1005,7 @@ template <typename T>
 void HexStringToBytesInternal(const char* absl_nullable from, T to,
                               size_t num) {
   for (size_t i = 0; i < num; i++) {
-    to[i] = static_cast<char>(kHexValueLenient[from[i * 2] & 0xFF] << 4) +
-            static_cast<char>(kHexValueLenient[from[i * 2 + 1] & 0xFF]);
-  }
-}
-
-void BytesToHexStringInternal(const unsigned char* absl_nullable src,
-                              char* dest, size_t num) {
-  for (auto src_ptr = src; src_ptr != (src + num); ++src_ptr, dest += 2) {
-    const char* hex_p = &numbers_internal::kHexTable[*src_ptr * 2];
-    std::copy(hex_p, hex_p + 2, dest);
+    to[i] = HexPairValue(from + 2 * i);
   }
 }
 
@@ -1140,18 +1096,12 @@ bool HexStringToBytes(std::string_view hex, std::string* absl_nonnull bytes) {
 
   StringResizeAndOverwrite(
       output, num_bytes, [hex](char* buf, size_t buf_size) {
-        auto hex_p = hex.cbegin();
+        bool valid = true;
         for (size_t i = 0; i < buf_size; ++i) {
-          int h1 = absl::kHexValueStrict[static_cast<size_t>(
-              static_cast<uint8_t>(*hex_p++))];
-          int h2 = absl::kHexValueStrict[static_cast<size_t>(
-              static_cast<uint8_t>(*hex_p++))];
-          if (h1 == -1 || h2 == -1) {
-            return size_t{0};
-          }
-          buf[i] = static_cast<char>((h1 << 4) + h2);
+          valid &= IsHexDigit(hex[2 * i]) & IsHexDigit(hex[2 * i + 1]);
+          buf[i] = HexPairValue(hex.data() + 2 * i);
         }
-        return buf_size;
+        return valid ? buf_size : size_t{0};
       });
 
   if (output.size() != num_bytes) {
@@ -1168,20 +1118,6 @@ std::string HexStringToBytes(std::string_view from) {
     absl::HexStringToBytesInternal<char*>(from.data(), buf, buf_size);
     return buf_size;
   });
-  return result;
-}
-
-std::string BytesToHexString(std::string_view from) {
-  std::string result;
-  ABSL_INTERNAL_CHECK(from.size() <= std::numeric_limits<size_t>::max() / 2,
-                      "BytesToHexString() overflow");
-  StringResizeAndOverwrite(
-      result, 2 * from.size(), [from](char* buf, size_t buf_size) {
-        absl::BytesToHexStringInternal(
-            reinterpret_cast<const unsigned char*>(from.data()), buf,
-            from.size());
-        return buf_size;
-      });
   return result;
 }
 

@@ -25,18 +25,127 @@
 
 #include <cassert>
 #include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 
+#if defined(__AVX2__)
+#include <immintrin.h>
+#elif defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
+
 #include "absl/base/config.h"
+#include "absl/base/internal/endian.h"
+#include "absl/base/internal/raw_logging.h"
 #include "absl/base/macros.h"
 #include "absl/base/nullability.h"
 #include "absl/strings/ascii.h"
+#include "absl/strings/resize_and_overwrite.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/string_view.h"
 
 namespace absl {
 ABSL_NAMESPACE_BEGIN
+
+template <bool kUpper = false>
+inline void BytesToHexStringInternal(
+    const unsigned char* absl_nullable __restrict src, char* __restrict dest,
+    size_t num) {
+  constexpr const char* kDigits =
+      kUpper ? "0123456789ABCDEF" : "0123456789abcdef";
+  size_t i = 0;
+#if defined(__AVX2__)
+  const __m128i digits =
+      _mm_loadu_si128(reinterpret_cast<const __m128i*>(kDigits));
+  const __m128i nibble = _mm_set1_epi8(0x0f);
+  const __m256i wide_digits = _mm256_broadcastsi128_si256(digits);
+  const __m256i wide_nibble = _mm256_broadcastsi128_si256(nibble);
+  for (; i + 32 <= num; i += 32) {
+    const __m256i bytes = _mm256_permute4x64_epi64(
+        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src + i)), 0xd8);
+    const __m256i high = _mm256_shuffle_epi8(
+        wide_digits,
+        _mm256_and_si256(_mm256_srli_epi16(bytes, 4), wide_nibble));
+    const __m256i low =
+        _mm256_shuffle_epi8(wide_digits, _mm256_and_si256(bytes, wide_nibble));
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(dest + 2 * i),
+                        _mm256_unpacklo_epi8(high, low));
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(dest + 2 * i + 32),
+                        _mm256_unpackhi_epi8(high, low));
+  }
+  if (i + 16 <= num) {
+    const __m128i bytes =
+        _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + i));
+    const __m128i high = _mm_shuffle_epi8(
+        digits, _mm_and_si128(_mm_srli_epi16(bytes, 4), nibble));
+    const __m128i low = _mm_shuffle_epi8(digits, _mm_and_si128(bytes, nibble));
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(dest + 2 * i),
+                     _mm_unpacklo_epi8(high, low));
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(dest + 2 * i + 16),
+                     _mm_unpackhi_epi8(high, low));
+    i += 16;
+  }
+  if (i + 8 <= num) {
+    const __m128i bytes =
+        _mm_loadl_epi64(reinterpret_cast<const __m128i*>(src + i));
+    const __m128i high = _mm_shuffle_epi8(
+        digits, _mm_and_si128(_mm_srli_epi16(bytes, 4), nibble));
+    const __m128i low = _mm_shuffle_epi8(digits, _mm_and_si128(bytes, nibble));
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(dest + 2 * i),
+                     _mm_unpacklo_epi8(high, low));
+    i += 8;
+  }
+#elif defined(__ARM_NEON)
+  const uint8x16_t digits = vld1q_u8(reinterpret_cast<const uint8_t*>(kDigits));
+  for (; i + 16 <= num; i += 16) {
+    const uint8x16_t bytes = vld1q_u8(src + i);
+    uint8x16x2_t pairs;
+    pairs.val[0] = vqtbl1q_u8(digits, vshrq_n_u8(bytes, 4));
+    pairs.val[1] = vqtbl1q_u8(digits, vandq_u8(bytes, vdupq_n_u8(0x0f)));
+    vst2q_u8(reinterpret_cast<uint8_t*>(dest + 2 * i), pairs);
+  }
+  if (i + 8 <= num) {
+    const uint8x8_t bytes = vld1_u8(src + i);
+    uint8x8x2_t pairs;
+    pairs.val[0] = vqtbl1_u8(digits, vshr_n_u8(bytes, 4));
+    pairs.val[1] = vqtbl1_u8(digits, vand_u8(bytes, vdup_n_u8(0x0f)));
+    vst2_u8(reinterpret_cast<uint8_t*>(dest + 2 * i), pairs);
+    i += 8;
+  }
+#endif
+  if (i + 4 <= num) {
+    uint64_t nibbles = big_endian::Load32(src + i);
+    nibbles = (nibbles | nibbles << 16) & 0x0000ffff0000ffffu;
+    nibbles = (nibbles | nibbles << 8) & 0x00ff00ff00ff00ffu;
+    nibbles = (nibbles | nibbles << 4) & 0x0f0f0f0f0f0f0f0fu;
+    const uint64_t letters =
+        ((nibbles + 0x0606060606060606u) >> 4) & 0x0101010101010101u;
+    big_endian::Store64(dest + 2 * i, nibbles + 0x3030303030303030u +
+                                          letters * (kUpper ? 7 : 39));
+    i += 4;
+  }
+  for (; i < num; ++i) {
+    const unsigned hi = src[i] >> 4;
+    const unsigned lo = src[i] & 0xf;
+    little_endian::Store16(
+        dest + 2 * i,
+        static_cast<uint16_t>(static_cast<unsigned char>(kDigits[hi]) |
+                              static_cast<unsigned char>(kDigits[lo]) << 8));
+  }
+}
+
+constexpr bool IsHexDigit(char c) {
+  const auto u = static_cast<unsigned char>(c);
+  return (static_cast<unsigned char>(u - '0') < 10) |
+         (static_cast<unsigned char>((u | 0x20) - 'a') < 6);
+}
+
+constexpr int HexDigitValue(char c) {
+  const auto u = static_cast<unsigned char>(c);
+  return static_cast<int>((u & 0xfu) + 9u * (u >> 6));
+}
 
 // CUnescape()
 //
@@ -189,7 +298,20 @@ std::string HexStringToBytes(std::string_view from);
 //
 // Converts binary data into an ASCII text string, returning a string of size
 // `2*from.size()`.
-std::string BytesToHexString(std::string_view from);
+template <bool kUpper = false>
+std::string BytesToHexString(std::string_view from) {
+  std::string result;
+  ABSL_INTERNAL_CHECK(from.size() <= std::numeric_limits<size_t>::max() / 2,
+                      "BytesToHexString() overflow");
+  StringResizeAndOverwrite(
+      result, 2 * from.size(), [from](char* buf, size_t buf_size) {
+        BytesToHexStringInternal<kUpper>(
+            reinterpret_cast<const unsigned char*>(from.data()), buf,
+            from.size());
+        return buf_size;
+      });
+  return result;
+}
 
 // UrlEscape()
 //

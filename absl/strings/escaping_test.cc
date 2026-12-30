@@ -774,6 +774,40 @@ TEST(HexAndBack, HexStringToBytes_and_BytesToHexString) {
   EXPECT_EQ(hex_only_lower, hex_result);
 }
 
+TEST(HexAndBack, BytesToHexStringEveryLength) {
+  constexpr std::string_view kLower = "0123456789abcdef";
+  constexpr std::string_view kUpper = "0123456789ABCDEF";
+  std::string bytes;
+  std::string lower;
+  std::string upper;
+  for (int i = 0; i < 300; ++i) {
+    EXPECT_EQ(absl::BytesToHexString(bytes), lower);
+    EXPECT_EQ(absl::BytesToHexString<true>(bytes), upper);
+    EXPECT_EQ(absl::HexStringToBytes(lower), bytes);
+    EXPECT_EQ(absl::HexStringToBytes(upper), bytes);
+    const auto byte = static_cast<unsigned char>(i * 37 + 11);
+    bytes.push_back(static_cast<char>(byte));
+    lower.push_back(kLower[byte >> 4]);
+    lower.push_back(kLower[byte & 0xf]);
+    upper.push_back(kUpper[byte >> 4]);
+    upper.push_back(kUpper[byte & 0xf]);
+  }
+}
+
+TEST(HexAndBack, HexDigitValue) {
+  for (int c = 0; c < 256; ++c) {
+    const char ch = static_cast<char>(c);
+    const bool digit = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
+                       (c >= 'A' && c <= 'F');
+    EXPECT_EQ(absl::IsHexDigit(ch), digit) << c;
+    if (digit) {
+      EXPECT_EQ(absl::HexDigitValue(ch),
+                c <= '9' ? c - '0' : (c | 0x20) - 'a' + 10)
+          << c;
+    }
+  }
+}
+
 TEST(UrlEscape, Basics) {
   EXPECT_EQ(absl::UrlEscape(""), "");
   EXPECT_THAT(absl::UrlUnescape(""), Optional(Eq("")));
