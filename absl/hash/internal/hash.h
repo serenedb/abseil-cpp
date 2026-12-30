@@ -115,6 +115,7 @@ namespace absl {
 ABSL_NAMESPACE_BEGIN
 
 class HashState;
+class Hasher;
 
 namespace hash_internal {
 
@@ -1321,6 +1322,7 @@ class ABSL_DLL MixingHashState : public HashStateBase<MixingHashState> {
   // Allow the HashState type-erasure implementation to invoke
   // RunCombinedUnordered() directly.
   friend class absl::HashState;
+  friend class absl::Hasher;
   friend struct CombineRaw;
 
   // For use in Seed().

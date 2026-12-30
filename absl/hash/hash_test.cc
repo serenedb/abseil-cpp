@@ -1572,6 +1572,19 @@ TEST(HashTest, IncompleteRecursiveTypeInFlatHashSet) {
   EXPECT_EQ(absl::HashOf(root), absl::HashOf(root));
 }
 
+TEST(HasherTest, ValuesHashTheSameOneAtATime) {
+  const std::string text = "a text that is longer than a word";
+  absl::Hasher hasher;
+  EXPECT_EQ(hasher.Hash(), absl::HashOf());
+  hasher.Add(text);
+  EXPECT_EQ(hasher.Hash(), absl::HashOf(text));
+  absl::Hasher other = hasher;
+  hasher.Add(true, 1.5);
+  hasher.Add(uint64_t{7});
+  EXPECT_EQ(hasher.Hash(), absl::HashOf(text, true, 1.5, uint64_t{7}));
+  EXPECT_EQ(other.Hash(), absl::HashOf(text));
+}
+
 TEST(StableHashTest, BytesHashToPinnedValues) {
   constexpr uint32_t kLongest = 1300;
   char bytes[kLongest + 64];

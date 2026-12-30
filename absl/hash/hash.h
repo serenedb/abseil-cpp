@@ -368,6 +368,24 @@ size_t HashOf(const Types&... values) {
   return absl::Hash<decltype(tuple)>{}(tuple);
 }
 
+// Hasher
+//
+// absl::HashOf() of values that come one after another. Hash() is the hash of
+// those added so far, so a key can be looked up after each of its parts.
+class Hasher {
+ public:
+  template <typename... Types>
+  void Add(const Types&... values) {
+    using State = hash_internal::MixingHashState;
+    state_ = State::combine(State(state_), values...).state_;
+  }
+
+  size_t Hash() const { return static_cast<size_t>(state_); }
+
+ private:
+  uint64_t state_ = hash_internal::MixingHashState::Seed();
+};
+
 // HashState
 //
 // A type erased version of the hash state concept, for use in user-defined
